@@ -586,10 +586,12 @@ function openLeaderboard() {
     });
 }
 
-// A small menu behind the home screen's corner icon (My photos, leaderboard).
+// A small menu behind the home screen's corner icon.
 function openMenu() {
     const sheet = openSheet('w-menu', `
         <div class="w-sheet-card w-sheet-bottom">
+            <button type="button" class="w-btn w-btn-primary w-btn-big" data-menu="camera"><i class="fa-solid fa-camera"></i> Take a photo</button>
+            <button type="button" class="w-btn w-btn-primary w-btn-big" data-menu="upload"><i class="fa-solid fa-images"></i> Upload photos</button>
             <button type="button" class="w-btn w-btn-outline w-btn-big" data-menu="mine"><i class="fa-solid fa-image"></i> My photos</button>
             <button type="button" class="w-btn w-btn-outline w-btn-big" data-menu="board"><i class="fa-solid fa-ranking-star"></i> Leaderboard</button>
             <button type="button" class="w-btn w-btn-text" data-menu="close">Close</button>
@@ -597,6 +599,9 @@ function openMenu() {
     sheet.on('click', '[data-menu]', (e) => {
         const choice = $(e.currentTarget).data('menu');
         closeSheet('w-menu');
+        // Camera and picker open inside this tap (iPhones require it).
+        if (choice === 'camera') startUpload('camera');
+        if (choice === 'upload') startUpload('gallery');
         if (choice === 'mine') withName(() => showView('mine'));
         if (choice === 'board') openLeaderboard();
     });

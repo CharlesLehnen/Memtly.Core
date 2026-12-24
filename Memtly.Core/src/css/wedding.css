@@ -238,6 +238,12 @@ body > footer {
     background: var(--w-gold-dark);
 }
 
+.w-svg {
+    width: 1em;
+    height: 1em;
+    fill: currentColor;
+}
+
 .wedding-tile-icon {
     display: flex;
     align-items: center;

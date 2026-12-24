@@ -54,7 +54,7 @@
     <div id="wedding-home" class="wedding-home" aria-label="Home" data-feed-open="@weddingFeedOpen.ToString().ToLower()" data-opens-in="@Memtly.Core.Controllers.WeddingSchedule.SecondsUntilOpen">
         @if (!weddingFeedOpen)
         {
-            <button type="button" class="wedding-menu-btn" data-wedding-action="menu" aria-label="Menu"><i class="fa-solid fa-bars"></i></button>
+            <button type="button" class="wedding-menu-btn" data-wedding-action="menu" aria-label="Menu"><svg class="w-svg" viewBox="0 0 448 512" aria-hidden="true" focusable="false"><path fill="currentColor" d="M0 96C0 78.3 14.3 64 32 64l384 0c17.7 0 32 14.3 32 32s-14.3 32-32 32L32 128C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32l384 0c17.7 0 32 14.3 32 32s-14.3 32-32 32L32 288c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32L32 448c-17.7 0-32-14.3-32-32s14.3-32 32-32l384 0c17.7 0 32 14.3 32 32z"/></svg></button>
         }
         <div class="wedding-home-frame">
             <div class="wedding-home-intro">
@@ -68,12 +68,12 @@
             {
                 <div class="wedding-tiles wedding-tiles-two">
                     <button type="button" class="wedding-tile" data-wedding-action="upload">
-                        <span class="wedding-tile-icon"><i class="fa-solid fa-images"></i></span>
+                        <span class="wedding-tile-icon"><svg class="w-svg" viewBox="0 0 576 512" aria-hidden="true" focusable="false"><path fill="currentColor" d="M96 96c0-35.3 28.7-64 64-64l320 0c35.3 0 64 28.7 64 64l0 256c0 35.3-28.7 64-64 64l-320 0c-35.3 0-64-28.7-64-64L96 96zM24 128c13.3 0 24 10.7 24 24l0 296c0 8.8 7.2 16 16 16l360 0c13.3 0 24 10.7 24 24s-10.7 24-24 24L64 512c-35.3 0-64-28.7-64-64L0 152c0-13.3 10.7-24 24-24zm168 32a32 32 0 1 0 0-64 32 32 0 1 0 0 64zm196.5 11.5c-4.4-7.1-12.1-11.5-20.5-11.5s-16.1 4.4-20.5 11.5l-56.3 92.1-24.5-30.6c-4.6-5.7-11.4-9-18.7-9s-14.2 3.3-18.7 9l-64 80c-5.8 7.2-6.9 17.1-2.9 25.4S174.8 352 184 352l272 0c8.7 0 16.7-4.7 20.9-12.3s4.1-16.8-.5-24.3l-88-144z"/></svg></span>
                         <span class="wedding-tile-title">Upload photos</span>
                         <span class="wedding-tile-sub">or videos</span>
                     </button>
                     <button type="button" class="wedding-tile" data-wedding-action="feed">
-                        <span class="wedding-tile-icon"><i class="fa-solid fa-heart"></i></span>
+                        <span class="wedding-tile-icon"><svg class="w-svg" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><path fill="currentColor" d="M241 87.1l15 20.7 15-20.7C296 52.5 336.2 32 378.9 32 452.4 32 512 91.6 512 165.1l0 2.6c0 112.2-139.9 242.5-212.9 298.2-12.4 9.4-27.6 14.1-43.1 14.1s-30.8-4.6-43.1-14.1C139.9 410.2 0 279.9 0 167.7l0-2.6C0 91.6 59.6 32 133.1 32 175.8 32 216 52.5 241 87.1z"/></svg></span>
                         <span class="wedding-tile-title">Shared photo feed</span>
                         <span class="wedding-tile-sub">like, comment, save</span>
                     </button>
@@ -83,17 +83,17 @@
             {
                 <div class="wedding-tiles">
                     <button type="button" class="wedding-tile" data-wedding-action="camera">
-                        <span class="wedding-tile-icon"><i class="fa-solid fa-camera"></i></span>
+                        <span class="wedding-tile-icon"><svg class="w-svg" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><path fill="currentColor" d="M149.1 64.8L138.7 96 64 96C28.7 96 0 124.7 0 160L0 416c0 35.3 28.7 64 64 64l384 0c35.3 0 64-28.7 64-64l0-256c0-35.3-28.7-64-64-64l-74.7 0-10.4-31.2C356.4 45.2 338.1 32 317.4 32L194.6 32c-20.7 0-39 13.2-45.5 32.8zM256 192a96 96 0 1 1 0 192 96 96 0 1 1 0-192z"/></svg></span>
                         <span class="wedding-tile-title">Take a photo</span>
                         <span class="wedding-tile-sub">or a video</span>
                     </button>
                     <button type="button" class="wedding-tile" data-wedding-action="upload">
-                        <span class="wedding-tile-icon"><i class="fa-solid fa-images"></i></span>
+                        <span class="wedding-tile-icon"><svg class="w-svg" viewBox="0 0 576 512" aria-hidden="true" focusable="false"><path fill="currentColor" d="M96 96c0-35.3 28.7-64 64-64l320 0c35.3 0 64 28.7 64 64l0 256c0 35.3-28.7 64-64 64l-320 0c-35.3 0-64-28.7-64-64L96 96zM24 128c13.3 0 24 10.7 24 24l0 296c0 8.8 7.2 16 16 16l360 0c13.3 0 24 10.7 24 24s-10.7 24-24 24L64 512c-35.3 0-64-28.7-64-64L0 152c0-13.3 10.7-24 24-24zm168 32a32 32 0 1 0 0-64 32 32 0 1 0 0 64zm196.5 11.5c-4.4-7.1-12.1-11.5-20.5-11.5s-16.1 4.4-20.5 11.5l-56.3 92.1-24.5-30.6c-4.6-5.7-11.4-9-18.7-9s-14.2 3.3-18.7 9l-64 80c-5.8 7.2-6.9 17.1-2.9 25.4S174.8 352 184 352l272 0c8.7 0 16.7-4.7 20.9-12.3s4.1-16.8-.5-24.3l-88-144z"/></svg></span>
                         <span class="wedding-tile-title">Upload photos</span>
                         <span class="wedding-tile-sub">or videos</span>
                     </button>
                     <button type="button" class="wedding-tile wedding-tile-wide" data-wedding-action="challenge">
-                        <span class="wedding-tile-icon"><i class="fa-solid fa-trophy"></i></span>
+                        <span class="wedding-tile-icon"><svg class="w-svg" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><path fill="currentColor" d="M144.3 0l224 0c26.5 0 48.1 21.8 47.1 48.2-.2 5.3-.4 10.6-.7 15.8l49.6 0c26.1 0 49.1 21.6 47.1 49.8-7.5 103.7-60.5 160.7-118 190.5-15.8 8.2-31.9 14.3-47.2 18.8-20.2 28.6-41.2 43.7-57.9 51.8l0 73.1 64 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-192 0c-17.7 0-32-14.3-32-32s14.3-32 32-32l64 0 0-73.1c-16-7.7-35.9-22-55.3-48.3-18.4-4.8-38.4-12.1-57.9-23.1-54.1-30.3-102.9-87.4-109.9-189.9-1.9-28.1 21-49.7 47.1-49.7l49.6 0c-.3-5.2-.5-10.4-.7-15.8-1-26.5 20.6-48.2 47.1-48.2zM101.5 112l-52.4 0c6.2 84.7 45.1 127.1 85.2 149.6-14.4-37.3-26.3-86-32.8-149.6zM380 256.8c40.5-23.8 77.1-66.1 83.3-144.8L411 112c-6.2 60.9-17.4 108.2-31 144.8z"/></svg></span>
                         <span class="wedding-tile-title">Photo challenges</span>
                         <span class="wedding-tile-sub">Leaderboard</span>
                     </button>

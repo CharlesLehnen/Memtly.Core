@@ -103,6 +103,10 @@
             }
         </script>
 
+        @* Wedding: start the home screen's fonts and border right away, before the CSS asks for them *@
+        <link rel="preload" href="/_content/Memtly.Core/fonts/wedding/Prata-400.woff2" as="font" type="font/woff2" crossorigin />
+        <link rel="preload" href="/_content/Memtly.Core/fonts/wedding/CrimsonText-400.woff2" as="font" type="font/woff2" crossorigin />
+        <link rel="preload" href="/_content/Memtly.Core/images/wedding-border.webp" as="image" />
         <link rel="stylesheet" href="@WebpackHelper.GetAssetPath("main.css")" asp-append-version="true" />
         @* Wedding: one light green/gold theme for everyone (no dark mode, no theme picker) *@
         <link rel="stylesheet" href="@WebpackHelper.GetAssetPath("themes/wedding.css")" asp-append-version="true" />

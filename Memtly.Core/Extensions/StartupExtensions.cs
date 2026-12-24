@@ -51,7 +51,7 @@ namespace Memtly.Core.Extensions
                 options.Providers.Add<Microsoft.AspNetCore.ResponseCompression.GzipCompressionProvider>();
                 options.MimeTypes = Microsoft.AspNetCore.ResponseCompression.ResponseCompressionDefaults.MimeTypes.Concat(new[] { "image/svg+xml" });
             });
-            services.Configure<Microsoft.AspNetCore.ResponseCompression.BrotliCompressionProviderOptions>(o => o.Level = System.IO.Compression.CompressionLevel.Optimal);
+            services.Configure<Microsoft.AspNetCore.ResponseCompression.BrotliCompressionProviderOptions>(o => o.Level = System.IO.Compression.CompressionLevel.Fastest);
             services.Configure<Microsoft.AspNetCore.ResponseCompression.GzipCompressionProviderOptions>(o => o.Level = System.IO.Compression.CompressionLevel.Fastest);
             services.AddRazorPages();
             services.AddControllersWithViews()
@@ -140,6 +140,31 @@ namespace Memtly.Core.Extensions
             app.UseCookiePolicy();
             app.UseResponseCompression();
 
+            // Wedding: load the gallery page once at start-up, so the first guest after a restart
+            // doesn't wait for the server to warm up.
+            app.ApplicationServices.GetRequiredService<IHostApplicationLifetime>().ApplicationStarted.Register(() => _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var server = app.ApplicationServices.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>();
+                    var address = server.Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()?.Addresses.FirstOrDefault();
+                    if (string.IsNullOrWhiteSpace(address))
+                    {
+                        return;
+                    }
+
+                    address = address.Replace("://+", "://localhost").Replace("://*", "://localhost").Replace("://[::]", "://localhost").Replace("://0.0.0.0", "://localhost");
+                    using var client = new HttpClient() { Timeout = TimeSpan.FromSeconds(60) };
+                    await Task.Delay(1000);
+                    await client.GetAsync($"{address.TrimEnd('/')}/");
+                    logger.LogInformation("Wedding warm-up request done");
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning($"Wedding warm-up skipped - {ex.Message}");
+                }
+            }));
+
             foreach (var dirName in $"{Directories.Public.Uploads},{Directories.Public.CustomResources},{Directories.Public.Thumbnails},{Directories.Public.TempFiles}".Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
                 var dirPath = Path.Combine(Path.GetDirectoryName(Assembly.GetEntryAssembly()!.Location)!, dirName);
@@ -215,10 +240,39 @@ namespace Memtly.Core.Extensions
                 catch { }
             }
 
+            // Wedding: serve the .br/.gz copies that publish already made of scripts and styles,
+            // instead of compressing them again for every guest.
+            var webRoot = env.WebRootPath;
+            if (!string.IsNullOrEmpty(webRoot))
+            {
+                app.Use(async (context, next) =>
+                {
+                    var path = context.Request.Path.Value ?? string.Empty;
+                    if (path.StartsWith("/_content/", StringComparison.OrdinalIgnoreCase)
+                        && (path.EndsWith(".js", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".css", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        var accept = context.Request.Headers.AcceptEncoding.ToString();
+                        foreach (var (encoding, extension) in new[] { ("br", ".br"), ("gzip", ".gz") })
+                        {
+                            if (accept.Contains(encoding, StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(webRoot, (path + extension).TrimStart('/'))))
+                            {
+                                context.Request.Path = path + extension;
+                                context.Response.Headers.ContentEncoding = encoding;
+                                context.Response.Headers.Vary = "Accept-Encoding";
+                                break;
+                            }
+                        }
+                    }
+
+                    await next();
+                });
+            }
+
             // Wedding: cache the app's own files. Webpack bundles and fonts never change under the same
             // name; other images are kept for a week.
             app.UseStaticFiles(new StaticFileOptions
             {
+                ContentTypeProvider = new WeddingContentTypes(),
                 OnPrepareResponse = ctx =>
                 {
                     var path = ctx.Context.Request.Path.Value ?? string.Empty;
@@ -242,6 +296,22 @@ namespace Memtly.Core.Extensions
                     defaults: new { controller = "Home", action = "Index" });
                 endpoints.MapRazorPages();
             });
+        }
+    }
+
+    /// <summary>Content types for precompressed copies: "main.js.br" is served as JavaScript.</summary>
+    internal sealed class WeddingContentTypes : Microsoft.AspNetCore.StaticFiles.IContentTypeProvider
+    {
+        private readonly Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider _inner = new();
+
+        public bool TryGetContentType(string subpath, out string contentType)
+        {
+            if (subpath.EndsWith(".br", StringComparison.OrdinalIgnoreCase) || subpath.EndsWith(".gz", StringComparison.OrdinalIgnoreCase))
+            {
+                subpath = subpath.Substring(0, subpath.Length - 3);
+            }
+
+            return _inner.TryGetContentType(subpath, out contentType!);
         }
     }
 }
