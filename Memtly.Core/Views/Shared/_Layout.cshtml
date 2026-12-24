@@ -104,36 +104,28 @@
         </script>
 
         <link rel="stylesheet" href="@WebpackHelper.GetAssetPath("main.css")" asp-append-version="true" />
-        @if (theme.Equals(Themes.AutoDetect.ToString().ToLower(), StringComparison.OrdinalIgnoreCase))
-        {
-            if (MemtlyCore.Version == MemtlyVersion.Community)
-            {
-                <link rel="stylesheet" href="@WebpackHelper.GetAssetPath("themes/blue.css")" media="(prefers-color-scheme: light), (prefers-color-scheme: no-preference)" asp-append-version="true" />
-                <link rel="stylesheet" href="@WebpackHelper.GetAssetPath("themes/darkblue.css")" media="(prefers-color-scheme: dark)" asp-append-version="true" />
-            }
-            else
-            {
-                <link rel="stylesheet" href="@WebpackHelper.GetAssetPath("themes/green.css")" media="(prefers-color-scheme: light), (prefers-color-scheme: no-preference)" asp-append-version="true" />
-                <link rel="stylesheet" href="@WebpackHelper.GetAssetPath("themes/darkgreen.css")" media="(prefers-color-scheme: dark)" asp-append-version="true" />
-            }
-        }
-        else if (theme.Equals(Themes.Custom.ToString().ToLower(), StringComparison.OrdinalIgnoreCase))
-        {
-            <link rel="stylesheet" href="@WebpackHelper.GetAssetPath("themes/blue.css")" asp-append-version="true" />
-            <partial name="~/Views/Shared/_CustomThemeOverrides.cshtml" />
-        }
-        else
-        {
-            <link rel="stylesheet" href="@WebpackHelper.GetAssetPath($"themes/{theme}.css")" asp-append-version="true" />
-        }
+        @* Wedding: one light green/gold theme for everyone (no dark mode, no theme picker) *@
+        <link rel="stylesheet" href="@WebpackHelper.GetAssetPath("themes/wedding.css")" asp-append-version="true" />
 
         <!-- Wedding look: last, so it wins over the theme -->
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Prata&family=Crimson+Text:ital,wght@0,400;0,600;1,400&display=swap" />
         <link rel="stylesheet" href="@WebpackHelper.GetAssetPath("wedding.css")" asp-append-version="true" />
     </head>
-    <body class="@((Context?.Request.Path.StartsWithSegments("/Account") ?? false) ? "wedding-admin" : "wedding-guest")" data-theme="@theme" data-identity-check="@identityCheck.ToString().ToLower()">
+    @{
+        // Wedding: the guest's name lives in the session; if the session was lost (app restart)
+        // but the guest account cookie is still there, restore the name from the account.
+        var weddingGuestName = Context?.Session?.GetString(SessionKey.Viewer.Identity) ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(weddingGuestName) && Memtly.Core.Controllers.WeddingController.IsGuestUsername(User?.Identity?.Name) && _identity.IsValid(User))
+        {
+            var weddingGuest = await _database.GetUser(_identity.GetUserId(User));
+            if (weddingGuest != null)
+            {
+                weddingGuestName = Memtly.Core.Controllers.WeddingController.DisplayName(weddingGuest.Username);
+                Context?.Session?.SetString(SessionKey.Viewer.Identity, weddingGuestName);
+            }
+        }
+        var weddingSignedIn = _identity.IsValid(User) && Memtly.Core.Controllers.WeddingController.IsGuestUsername(User?.Identity?.Name);
+    }
+    <body class="@((Context?.Request.Path.StartsWithSegments("/Account") ?? false) ? "wedding-admin" : "wedding-guest")" data-theme="@theme" data-identity-check="false" data-guest-name="@(weddingGuestName.Equals("Anonymous", StringComparison.OrdinalIgnoreCase) ? string.Empty : weddingGuestName)" data-guest-account="@((weddingSignedIn || (_identity.IsValid(User))).ToString().ToLower())">
         <!-- Navigation -->
         <nav class="navbar navbar-expand-lg">
             <div class="container px-3 px-lg-5 @(viewMode == ViewMode.Presentation || viewMode == ViewMode.Slideshow ? "justify-content-center" : string.Empty)">
@@ -275,22 +267,6 @@
 
         @await RenderSectionAsync("Scripts", required: false)
 
-        <script>
-            // Wedding: show each photo's upload time in the guest's own time zone,
-            // including photos added later by scroll loading.
-            (function () {
-                var fmt = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };
-                function fill(root) {
-                    (root.querySelectorAll ? root : document).querySelectorAll('time.wedding-caption-time:not([data-done])').forEach(function (t) {
-                        var d = new Date(t.getAttribute('datetime'));
-                        if (!isNaN(d)) { t.textContent = d.toLocaleString(undefined, fmt); }
-                        t.setAttribute('data-done', '1');
-                    });
-                }
-                fill(document);
-                new MutationObserver(function () { fill(document); }).observe(document.body, { childList: true, subtree: true });
-            })();
-        </script>
 
         <partial name="~/Views/Shared/_Trackers.cshtml" />
     </body>

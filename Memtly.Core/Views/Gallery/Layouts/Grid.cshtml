@@ -2,6 +2,7 @@
 
 @using System.Text.RegularExpressions
 @using Memtly.Core.Constants
+@inject Memtly.Core.Helpers.Database.IDatabaseHelper _wdb
 
 @{
     var userPermissions = User?.Identity?.GetUserPermissions() ?? new Permissions();
@@ -164,6 +165,47 @@
                             var image = imageGroupImages.ElementAt(index);
                             var fallbackImage = image.MediaType == MediaType.Video ? "" : "";
 
+                            if (thumbnailStyle == ThumbnailStyle.Single)
+                            {
+                                // Wedding: Instagram-style post card (likes, top comment, save)
+                                var wUserId = _identity.IsValid(User) ? _identity.GetUserId(User) : 0;
+                                var wLikes = await _wdb.GetGalleryItemLikesCount(image.Id);
+                                var wLiked = wUserId > 0 && await _wdb.CheckUserHasLikedGalleryItem(image.Id, wUserId);
+                                var wComments = (await _wdb.GetGalleryItemComments(image.Id)).ToList();
+                                var wTop = wComments.FirstOrDefault();
+                                var wName = string.IsNullOrWhiteSpace(image.UploadedBy) || image.UploadedBy.Equals("Anonymous", StringComparison.OrdinalIgnoreCase) ? "A guest" : image.UploadedBy;
+
+                                <article class="w-post" data-post-id="@image.Id">
+                                    <header class="w-post-head">
+                                        <span class="w-avatar">@(wName.Substring(0, 1).ToUpper())</span>
+                                        <span class="w-post-name">@wName</span>
+                                        @if (image.UploadDate != null)
+                                        {
+                                            <time class="wedding-caption-time" datetime="@image.UploadDate.Value.UtcDateTime.ToString("o")"></time>
+                                        }
+                                    </header>
+                                    <a href="@image.ImagePath" class="w-post-media" data-post-open="@image.Id">
+                                        <img src="@image.ThumbnailPath" loading="lazy" alt="Photo shared by @wName" onerror="this.onerror=null; this.src='@(image.FallbackImagePath)';" />
+                                        @if (image.MediaType == MediaType.Video)
+                                        {
+                                            <span class="w-play"><i class="fa-solid fa-play"></i></span>
+                                        }
+                                    </a>
+                                    <div class="w-post-actions">
+                                        <button type="button" class="w-act w-like @(wLiked ? "liked" : string.Empty)" data-like="@image.Id" aria-label="Like"><i class="fa-regular fa-heart w-off"></i><i class="fa-solid fa-heart w-on"></i></button>
+                                        <button type="button" class="w-act" data-post-open="@image.Id" data-focus-comment="1" aria-label="Comment"><i class="fa-regular fa-comment"></i></button>
+                                        <button type="button" class="w-act w-save" data-save="@image.ImagePath" aria-label="Save to my phone"><i class="fa-solid fa-download"></i></button>
+                                    </div>
+                                    <div class="w-likes" data-count="@wLikes">@(wLikes == 1 ? "1 like" : $"{wLikes} likes")</div>
+                                    @if (wTop != null)
+                                    {
+                                        <div class="w-top-comment"><b>@Memtly.Core.Controllers.WeddingController.DisplayName(wTop.Username)</b> @wTop.Value</div>
+                                    }
+                                    <button type="button" class="w-view-comments" data-post-open="@image.Id" data-focus-comment="@(wComments.Count == 0 ? "1" : "0")">@(wComments.Count == 0 ? "Add a comment…" : wComments.Count == 1 ? "View 1 comment" : $"View all {wComments.Count} comments")</button>
+                                </article>
+                                continue;
+                            }
+
                             <div class="media-viewer-card image-tile image-tile-@(image.Orientation.ToString().ToLower())">
                                 <a href="@image.ImagePath" class="media-viewer-item" data-media-viewer-id="@image.Id" data-media-viewer-secret-key="@Model?.Gallery?.SecretKey" data-media-viewer-collection="@imageGroup.Key" data-media-viewer-type="gallery_item">
                                     <img src="@image?.ThumbnailPath" class="shadow-1-strong" loading="lazy" onerror="this.onerror=null; this.src='@(image!.FallbackImagePath)'; this.closest('.media-viewer-item').querySelector('.media-viewer-play')?.remove();"/>
@@ -188,16 +230,6 @@
                                         }
                                     }
                                 </a>
-                                @if (thumbnailStyle == ThumbnailStyle.Single)
-                                {
-                                    <div class="wedding-caption">
-                                        <span class="wedding-caption-name">@(string.IsNullOrWhiteSpace(image?.UploadedBy) || image!.UploadedBy.Equals("Anonymous", StringComparison.OrdinalIgnoreCase) ? "A guest" : image!.UploadedBy)</span>
-                                        @if (image?.UploadDate != null)
-                                        {
-                                            <time class="wedding-caption-time" datetime="@image.UploadDate.Value.UtcDateTime.ToString("o")"></time>
-                                        }
-                                    </div>
-                                }
                             </div>
                         }
                     </div>

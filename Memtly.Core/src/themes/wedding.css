@@ -1,0 +1,18 @@
+@import '@styles/light.css';
+
+/* Wedding palette (green / gold / cream), used on every page whatever the phone's dark-mode setting.
+   Memtly's components read these "r, g, b" variables. */
+:root {
+    --text-contrast: 35, 38, 42;
+    --navbar-bg: 250, 247, 242;
+    --navbar-text: 35, 38, 42;
+    --body-bg: 250, 247, 242;
+    --footer-bg: 35, 38, 42;
+    /* Primary = pine green, secondary = gold */
+    --primary-1: 47, 58, 49;
+    --primary-2: 61, 74, 63;
+    --primary-3: 61, 74, 63;
+    --secondary-1: 140, 110, 64;
+    --secondary-2: 176, 141, 87;
+    --danger-1: 168, 50, 50;
+}

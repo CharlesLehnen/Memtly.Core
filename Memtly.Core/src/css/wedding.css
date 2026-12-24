@@ -1,21 +1,32 @@
 /* ============================================================
    Wedding look for Memtly: Jilla & Charlie, December 31, 2026
-   Loaded after the theme (see Views/Shared/_Layout.cshtml).
+   Loaded last (Views/Shared/_Layout.cshtml), after themes/wedding.css.
    .wedding-guest = every page outside /Account (what guests see)
    .wedding-admin = /Account pages (admin only)
+   Image and font URLs carry webpackIgnore: the app serves them at runtime.
    ============================================================ */
+
+@font-face { font-family: 'Prata'; font-style: normal; font-weight: 400; font-display: swap; src: /* webpackIgnore: true */ url('/_content/Memtly.Core/fonts/wedding/Prata-400.woff2') format('woff2'); }
+@font-face { font-family: 'Crimson Text'; font-style: normal; font-weight: 400; font-display: swap; src: /* webpackIgnore: true */ url('/_content/Memtly.Core/fonts/wedding/CrimsonText-400.woff2') format('woff2'); }
+@font-face { font-family: 'Crimson Text'; font-style: italic; font-weight: 400; font-display: swap; src: /* webpackIgnore: true */ url('/_content/Memtly.Core/fonts/wedding/CrimsonText-400i.woff2') format('woff2'); }
+@font-face { font-family: 'Crimson Text'; font-style: normal; font-weight: 600; font-display: swap; src: /* webpackIgnore: true */ url('/_content/Memtly.Core/fonts/wedding/CrimsonText-600.woff2') format('woff2'); }
 
 :root {
     --w-cream: #faf7f2;
     --w-cream-2: #f2ece2;
+    --w-card: #ffffff;
     --w-ink: #23262a;
     --w-muted: #6f6a63;
     --w-green: #3d4a3f;
     --w-green-dark: #2f3a31;
     --w-gold: #b08d57;
-    --w-rule: rgba(35, 38, 42, 0.14);
+    --w-gold-dark: #8c6e40;
+    --w-red: #b23a3a;
+    --w-rule: rgba(35, 38, 42, 0.12);
     --w-display: 'Prata', Georgia, serif;
     --w-body: 'Crimson Text', Georgia, serif;
+    --w-safe-bottom: env(safe-area-inset-bottom, 0px);
+    color-scheme: light;
 }
 
 /* ---------- Base (all pages) ---------- */
@@ -29,26 +40,25 @@ body {
     font-size: 18px;
 }
 
-h1, h2, h3, h4, h5, h6, .display-6, .display-7 {
+h1, h2, h3, h4, h5, h6, .display-6, .display-7, .modal-title {
     font-family: var(--w-display);
     font-weight: 400;
-    color: var(--w-ink);
+    color: var(--w-ink) !important;
 }
 
 .text-contrast {
     color: var(--w-ink) !important;
 }
 
-/* ---------- Top bar ---------- */
+button {
+    font-family: inherit;
+}
+
+/* Memtly's own top bar: admin pages only. Guests get .wedding-topbar instead. */
 nav.navbar {
     background: var(--w-cream) !important;
     border-bottom: 1px solid var(--w-rule);
     box-shadow: none !important;
-    min-height: 56px;
-}
-
-nav.navbar .navbar-brand {
-    margin: 0 auto;
 }
 
 nav.navbar .navbar-logo {
@@ -57,24 +67,229 @@ nav.navbar .navbar-logo {
 
 nav.navbar .navbar-title {
     font-family: var(--w-display);
-    font-size: 1.35rem;
     color: var(--w-ink) !important;
-    letter-spacing: 0.01em;
 }
 
-/* Guests: no theme / identity / login icons, no sponsor button, no Memtly footer bar */
-.wedding-guest nav.navbar .navbar-options,
-.wedding-guest .btn-show-sponsors,
+.wedding-guest nav.navbar,
 .btn-show-sponsors,
 body > footer {
     display: none !important;
 }
 
-/* ---------- Big "Add your photos" button, fixed to the bottom of the screen ---------- */
+/* Memtly's loader (upload progress) and messages sit above every wedding screen */
+.loading-overlay {
+    z-index: 3000 !important;
+    opacity: 1 !important;
+    background: rgba(250, 247, 242, 0.96) !important;
+    color: var(--w-ink) !important;
+}
+
+.loading-overlay-content {
+    font-family: var(--w-display);
+    font-weight: 400 !important;
+    letter-spacing: 0.04em !important;
+    text-transform: none !important;
+    font-size: 1.35rem !important;
+    color: var(--w-ink) !important;
+}
+
+#file-upload-progress {
+    font-family: var(--w-body);
+    font-size: 2.4rem;
+    color: var(--w-green);
+}
+
+.wedding-guest .popup-modal {
+    z-index: 3100 !important;
+}
+
+.popup-modal .modal-content {
+    background: var(--w-cream) !important;
+    color: var(--w-ink) !important;
+    border: 0 !important;
+    border-radius: 18px !important;
+    box-shadow: 0 20px 60px rgba(35, 38, 42, 0.25);
+}
+
+.popup-modal .modal-header {
+    border-bottom-color: var(--w-rule) !important;
+}
+
+.wedding-guest .popup-modal .btn,
+.wedding-guest .popup-modal .popup-modal-button {
+    min-height: 50px;
+    border-radius: 999px !important;
+    font-size: 1.1rem;
+}
+
+.btn-primary-2,
+.btn-primary-2:hover,
+.btn-primary-2:focus {
+    background: var(--w-green) !important;
+    border-color: var(--w-green) !important;
+    color: #fff !important;
+}
+
+/* ---------- Home screen ---------- */
+.wedding-home {
+    position: fixed;
+    inset: 0;
+    z-index: 1500;
+    overflow-y: auto;
+    background: var(--w-cream);
+    -webkit-overflow-scrolling: touch;
+}
+
+.wedding-home.hidden {
+    display: none;
+}
+
+.wedding-home-frame {
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 26px;
+    padding: 26px 18px calc(26px + var(--w-safe-bottom));
+    border: 38px solid transparent;
+    border-image: /* webpackIgnore: true */ url('/_content/Memtly.Core/images/wedding-border.webp') 90 round;
+    max-width: 560px;
+    margin: 0 auto;
+}
+
+.wedding-home-intro {
+    text-align: center;
+}
+
+.wedding-home-intro .wedding-monogram {
+    width: 34px;
+    height: auto;
+}
+
+.wedding-date {
+    margin: 10px 0 4px;
+    font-size: 0.78rem;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--w-muted);
+}
+
+.wedding-names {
+    margin: 0;
+    font-family: var(--w-display);
+    font-size: clamp(28px, 8.5vw, 40px);
+    line-height: 1.1;
+    color: var(--w-ink) !important;
+}
+
+.wedding-lede {
+    margin: 8px 0 0;
+    font-size: 1.15rem;
+    font-style: italic;
+    color: var(--w-muted);
+}
+
+.wedding-tiles {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+
+.wedding-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 148px;
+    padding: 16px 8px;
+    border: 0;
+    border-radius: 20px;
+    background: var(--w-green);
+    color: #fff;
+    box-shadow: 0 6px 18px rgba(47, 58, 49, 0.25);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 0.12s ease;
+}
+
+.wedding-tile:active {
+    transform: scale(0.97);
+    background: var(--w-green-dark);
+}
+
+.wedding-tile-gold {
+    background: var(--w-gold);
+    box-shadow: 0 6px 18px rgba(140, 110, 64, 0.3);
+}
+
+.wedding-tile-gold:active {
+    background: var(--w-gold-dark);
+}
+
+.wedding-tile-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 58px;
+    height: 58px;
+    margin-bottom: 6px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.16);
+    font-size: 26px;
+}
+
+.wedding-tile-title {
+    font-family: var(--w-display);
+    font-size: 1.08rem;
+    line-height: 1.2;
+}
+
+.wedding-tile-sub {
+    font-size: 0.95rem;
+    opacity: 0.85;
+}
+
+/* ---------- Feed top bar ---------- */
+.wedding-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 56px;
+    padding: 0 6px;
+    background: rgba(250, 247, 242, 0.95);
+    border-bottom: 1px solid var(--w-rule);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+}
+
+.wedding-topbar-title {
+    font-family: var(--w-display);
+    font-size: 1.3rem;
+}
+
+.wedding-topbar-btn,
+.w-icon-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    border: 0;
+    background: transparent;
+    color: var(--w-green);
+    font-size: 21px;
+    cursor: pointer;
+}
+
+/* ---------- Big "Add your photos" button on the feed ---------- */
 .wedding-guest header.file-uploader {
     position: fixed;
     left: 50%;
-    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(14px + var(--w-safe-bottom));
     transform: translateX(-50%);
     z-index: 1030;
     width: min(92vw, 440px);
@@ -93,8 +308,8 @@ body > footer {
     justify-content: center;
     gap: 14px;
     margin: 0;
-    padding: 16px 24px !important;
-    min-height: 64px;
+    padding: 14px 24px !important;
+    min-height: 60px;
     border: 0;
     border-radius: 999px;
     outline: none !important;
@@ -110,8 +325,8 @@ body > footer {
 }
 
 .wedding-guest .upload_drop .upload_svg {
-    width: 34px;
-    height: 34px;
+    width: 30px;
+    height: 30px;
     flex: none;
     fill: #fff !important;
 }
@@ -119,20 +334,17 @@ body > footer {
 .wedding-guest .upload_drop h2 {
     margin: 0 !important;
     font-family: var(--w-display);
-    font-size: 1.4rem;
-    font-weight: 400;
+    font-size: 1.3rem;
     color: #fff !important;
 }
 
-/* Desktop drag-and-drop highlight */
 .wedding-guest .upload_drop.highlight {
     outline: 3px dashed var(--w-gold) !important;
     outline-offset: 4px !important;
-    color: #fff !important;
 }
 
 /* ---------- Feed ---------- */
-.wedding-guest h6.display-6,             /* gallery title (already in the top bar) */
+.wedding-guest h6.display-6,
 .wedding-guest .review-counter,
 .wedding-guest .gallery-container-heading,
 .wedding-guest .image-group h1.display-7,
@@ -140,13 +352,29 @@ body > footer {
     display: none !important;
 }
 
+.wedding-guest #main-wrapper > section {
+    padding-top: 6px !important;
+}
+
 .wedding-guest #main-gallery {
     max-width: 560px;
     margin-left: auto;
     margin-right: auto;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
 }
 
-/* Gallery options (QR code, slideshow, admin buttons): computers only */
+.wedding-guest .gallery-container-wrapper {
+    padding: 0 !important;
+}
+
+.wedding-guest #main-wrapper > section > .row,
+.wedding-guest .gallery-container-wrapper + *,
+.wedding-guest #main-gallery .row {
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+}
+
 @media (max-width: 991.98px) {
     .wedding-guest #main-gallery + .col-lg-2 {
         display: none !important;
@@ -154,75 +382,201 @@ body > footer {
 }
 
 .wedding-guest .image-container-single {
-    gap: 22px;
+    display: block;
+    padding: 0;
 }
 
-.wedding-guest .image-container-single .image-tile {
-    border: 0 !important;
-    border-radius: 14px !important;
-    overflow: hidden;
-    background: #fff;
-    box-shadow: 0 1px 3px rgba(35, 38, 42, 0.10), 0 6px 18px rgba(35, 38, 42, 0.06);
+.wedding-guest #main-wrapper > section {
+    padding-top: 0 !important;
 }
 
-.wedding-guest .image-container-single .image-tile a {
-    position: relative;
+.wedding-guest #main-wrapper > section > .row {
+    margin-top: 0 !important;
 }
 
-.wedding-guest .image-container-single .image-tile a img {
-    height: auto;
-    min-height: 0;
-    max-height: 80vh;
-    object-fit: cover;
-    border-radius: 0;
-    box-shadow: none !important;
+.wedding-guest #main-gallery {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
 }
 
-.wedding-guest .image-container-single .media-viewer-play {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 72px;
-    height: 72px;
-    transform: translate(-50%, -50%);
-    filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
+.w-post {
+    margin: 0 0 18px;
+    background: var(--w-card);
+    border-top: 1px solid var(--w-rule);
+    border-bottom: 1px solid var(--w-rule);
 }
 
-.wedding-caption {
+@media (min-width: 576px) {
+    .w-post {
+        border: 1px solid var(--w-rule);
+        border-radius: 14px;
+        overflow: hidden;
+    }
+}
+
+.w-post-head {
     display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 12px 16px 14px;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
 }
 
-.wedding-caption-name {
-    font-family: var(--w-display);
-    font-size: 1.05rem;
-    color: var(--w-ink);
-}
-
-.wedding-caption-time {
+.w-post-head time,
+.w-post-head .wedding-caption-time {
+    margin-left: auto;
     font-size: 0.95rem;
     color: var(--w-muted);
     white-space: nowrap;
 }
 
-/* Empty gallery message */
-.wedding-guest #main-gallery h3.display-6 {
-    font-size: 1.5rem;
+.w-avatar {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--w-green);
+    color: #fff;
+    font-family: var(--w-display);
+    font-size: 1rem;
+    box-shadow: 0 0 0 2px var(--w-card), 0 0 0 3.5px var(--w-gold);
+}
+
+.w-avatar-sm {
+    width: 30px;
+    height: 30px;
+    font-size: 0.85rem;
+    box-shadow: none;
+}
+
+.w-post-name {
+    font-family: var(--w-display);
+    font-size: 1.02rem;
+    color: var(--w-ink);
+}
+
+.w-post-media {
+    position: relative;
+    display: block;
+    background: var(--w-cream-2);
+}
+
+.w-post-media img {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 78vh;
+    object-fit: cover;
+}
+
+.w-play {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 64px;
+    height: 64px;
+    margin: -32px 0 0 -32px;
+    padding-left: 5px;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.45);
+    color: #fff;
+    font-size: 24px;
+}
+
+.w-post-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px 6px 0;
+}
+
+.w-act {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 46px;
+    height: 46px;
+    border: 0;
+    background: transparent;
+    color: var(--w-ink);
+    font-size: 25px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.w-act.w-save {
+    margin-left: auto;
+}
+
+.w-act.busy {
+    opacity: 0.4;
+}
+
+.w-like .w-on,
+.w-like.liked .w-off {
+    display: none !important;
+}
+
+.w-like.liked .w-on {
+    display: inline-block !important;
+    color: var(--w-red);
+}
+
+.w-like.pop {
+    animation: w-pop 0.35s ease;
+}
+
+@keyframes w-pop {
+    40% { transform: scale(1.3); }
+}
+
+.w-likes {
+    padding: 0 16px;
+    font-weight: 600;
+    font-size: 1.02rem;
+}
+
+.w-top-comment {
+    padding: 2px 16px 0;
+    font-size: 1.02rem;
+    line-height: 1.35;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+}
+
+.w-view-comments {
+    display: block;
+    padding: 4px 16px 14px;
+    border: 0;
+    background: transparent;
     color: var(--w-muted);
+    font-size: 1rem;
+    text-align: left;
+    cursor: pointer;
+}
+
+.wedding-guest #main-gallery h3.display-6 {
+    font-size: 1.4rem;
+    color: var(--w-muted) !important;
+    padding: 0 20px;
 }
 
 /* ---------- Monogram footer, at the very bottom of the scroll ---------- */
 .wedding-footer {
     text-align: center;
-    padding: 40px 20px 32px;
+    padding: 30px 20px 32px;
     color: var(--w-muted);
 }
 
 .wedding-guest .wedding-footer {
-    padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px)); /* clear the fixed button */
+    padding-bottom: calc(110px + var(--w-safe-bottom));
 }
 
 .wedding-admin .wedding-footer {
@@ -230,152 +584,430 @@ body > footer {
 }
 
 .wedding-footer-thanks {
-    margin: 0 0 18px;
+    margin: 0 0 16px;
     font-style: italic;
     font-size: 1.1rem;
 }
 
 .wedding-footer .wedding-monogram {
-    width: 34px;
+    width: 30px;
     height: auto;
     opacity: 0.9;
 }
 
 .wedding-footer-date {
-    margin: 10px 0 0;
-    font-size: 0.8rem;
+    margin: 8px 0 0;
+    font-size: 0.78rem;
     letter-spacing: 0.18em;
     text-transform: uppercase;
 }
 
-/* ---------- Welcome screen (the name prompt) ---------- */
-.popup-modal.wedding-welcome {
-    padding: 0 !important;
-    background: var(--w-cream);
-    overflow-y: auto;
+/* ---------- Sheets (name prompt, menus, post view, challenges) ---------- */
+.w-sheet {
+    position: fixed;
+    inset: 0;
     z-index: 2000;
-}
-
-.popup-modal.wedding-welcome .modal-dialog {
-    max-width: 480px;
-    min-height: 100%;
-    margin: 0 auto;
     display: flex;
-    align-items: stretch;
+    background: rgba(35, 38, 42, 0.45);
+    opacity: 0;
+    transition: opacity 0.18s ease;
 }
 
-.popup-modal.wedding-welcome .modal-content {
-    min-height: 100dvh;
-    border: 46px solid transparent;
-    /* webpackIgnore: the file is served by the app at runtime, not bundled */
-    border-image: /* webpackIgnore: true */ url('/_content/Memtly.Core/images/wedding-border.webp') 90 round;
-    border-radius: 0;
+.w-sheet.open {
+    opacity: 1;
+}
+
+.w-sheet-center {
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+}
+
+.w-sheet-end {
+    align-items: flex-end;
+    justify-content: center;
+}
+
+.w-sheet-full {
     background: var(--w-cream);
-    background-clip: padding-box;
-    box-shadow: none;
-    color: var(--w-ink);
 }
 
-.popup-modal.wedding-welcome .modal-header {
-    display: none;
+.w-sheet-card {
+    width: 100%;
+    max-width: 440px;
+    padding: 26px 22px;
+    background: var(--w-cream);
+    border-radius: 22px;
+    box-shadow: 0 20px 60px rgba(35, 38, 42, 0.3);
+    text-align: center;
 }
 
-.popup-modal.wedding-welcome .modal-body {
+.w-sheet-bottom {
     display: flex;
     flex-direction: column;
+    gap: 10px;
+    border-radius: 22px 22px 0 0;
+    padding-bottom: calc(18px + var(--w-safe-bottom));
+}
+
+.w-btn {
+    display: flex;
+    align-items: center;
     justify-content: center;
-    padding: 24px 8px;
-}
-
-.wedding-welcome-intro {
-    text-align: center;
-    margin-bottom: 28px;
-}
-
-.wedding-welcome-intro .wedding-monogram {
-    width: 38px;
-    height: auto;
-}
-
-.wedding-welcome-intro .wedding-date {
-    margin: 14px 0 6px;
-    font-size: 0.8rem;
-    letter-spacing: 0.2em;
-    text-transform: uppercase;
-    color: var(--w-muted);
-}
-
-.wedding-welcome-intro .wedding-names {
-    margin: 0 0 16px;
-    font-family: var(--w-display);
-    font-size: 38px;
-    line-height: 1.15;
-}
-
-.wedding-welcome-intro .wedding-lede {
-    margin: 0 auto;
-    max-width: 26ch;
+    gap: 10px;
+    width: 100%;
+    min-height: 54px;
+    padding: 10px 18px;
+    border: 0;
+    border-radius: 999px;
     font-size: 1.15rem;
-    line-height: 1.4;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
 }
 
-.popup-modal.wedding-welcome label {
-    display: block;
-    margin-bottom: 8px;
+.w-btn-big {
+    min-height: 60px;
     font-family: var(--w-display);
-    font-size: 1.2rem;
-    text-align: center;
+    font-size: 1.15rem;
 }
 
-.popup-modal.wedding-welcome .form-control {
+.w-btn-primary { background: var(--w-green); color: #fff; }
+.w-btn-primary:active { background: var(--w-green-dark); }
+.w-btn-gold { background: var(--w-gold); color: #fff; }
+.w-btn-gold:active { background: var(--w-gold-dark); }
+.w-btn-danger { background: var(--w-red); color: #fff; }
+.w-btn-outline { background: transparent; color: var(--w-green); box-shadow: inset 0 0 0 2px var(--w-green); }
+.w-btn-text { background: transparent; color: var(--w-muted); min-height: 46px; }
+
+/* Name prompt */
+.w-name-card .wedding-monogram {
+    width: 30px;
+    height: auto;
+    margin-bottom: 10px;
+}
+
+.w-name-label {
+    display: block;
+    margin-bottom: 12px;
+    font-family: var(--w-display);
+    font-size: 1.4rem;
+}
+
+.w-name-input {
+    width: 100%;
     height: 58px;
+    padding: 0 16px;
     border: 1.5px solid var(--w-rule);
-    border-radius: 12px;
+    border-radius: 14px;
     background: #fff;
     color: var(--w-ink);
     font-family: var(--w-body);
-    font-size: 1.3rem; /* 16px+ stops iPhones zooming in */
+    font-size: 1.35rem; /* over 16px, so iPhones do not zoom in */
     text-align: center;
 }
 
-.popup-modal.wedding-welcome .form-control:focus {
+.w-name-input:focus {
+    outline: none;
     border-color: var(--w-green);
     box-shadow: 0 0 0 3px rgba(61, 74, 63, 0.18);
 }
 
-.popup-modal.wedding-welcome .form-text {
-    margin-top: 8px;
-    text-align: center;
+.w-name-hint {
+    margin: 10px 0 16px;
     color: var(--w-muted);
-    font-size: 1rem;
 }
 
-.popup-modal.wedding-welcome .popup-modal-button {
-    height: 58px;
+.w-name-error {
+    margin: -6px 0 12px;
+    color: var(--w-red);
+}
+
+.w-name-card .w-btn-text {
+    margin-top: 6px;
+}
+
+/* Post view */
+.w-post-view,
+.w-challenge-view {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 560px;
+    height: 100%;
+    margin: 0 auto;
+    background: var(--w-cream);
+}
+
+.w-post-bar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 56px;
+    padding: 0 4px;
+    border-bottom: 1px solid var(--w-rule);
+}
+
+.w-post-bar-title {
+    font-family: var(--w-display);
+    font-size: 1.2rem;
+}
+
+.w-post-scroll {
+    flex: 1;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    background: var(--w-card);
+}
+
+.w-post-full img,
+.w-post-full video {
+    display: block;
+    width: 100%;
+    max-height: 72vh;
+    object-fit: contain;
+    background: #000;
+}
+
+.w-comments {
+    padding: 10px 16px 20px;
+}
+
+.w-comment {
+    display: flex;
+    gap: 10px;
+    padding: 8px 0;
+}
+
+.w-comment-body {
+    font-size: 1.05rem;
+    line-height: 1.35;
+    word-break: break-word;
+}
+
+.w-comment-meta {
+    margin-top: 2px;
+    font-size: 0.9rem;
+    color: var(--w-muted);
+}
+
+.w-comment-delete {
+    padding: 0;
     border: 0;
+    background: none;
+    color: var(--w-muted);
+    text-decoration: underline;
+}
+
+.w-no-comments {
+    margin: 6px 0;
+    color: var(--w-muted);
+    font-style: italic;
+}
+
+.w-composer {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px calc(10px + var(--w-safe-bottom));
+    border-top: 1px solid var(--w-rule);
+    background: var(--w-cream);
+}
+
+.w-composer-input {
+    flex: 1;
+    min-width: 0;
+    height: 46px;
+    padding: 0 16px;
+    border: 1.5px solid var(--w-rule);
     border-radius: 999px;
-    background: var(--w-green) !important;
-    color: #fff !important;
+    background: #fff;
+    color: var(--w-ink);
+    font-family: var(--w-body);
+    font-size: 17px;
+}
+
+.w-composer-input:focus {
+    outline: none;
+    border-color: var(--w-green);
+}
+
+.w-composer-post {
+    padding: 0 8px;
+    border: 0;
+    background: none;
+    color: var(--w-green);
+    font-family: var(--w-display);
+    font-size: 1.1rem;
+}
+
+.w-composer-post:disabled {
+    opacity: 0.35;
+}
+
+/* Challenges */
+.w-challenge-body,
+.w-board-body {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 18px 18px calc(24px + var(--w-safe-bottom));
+}
+
+.w-challenge-progress p {
+    margin: 6px 0 0;
+    text-align: center;
+    color: var(--w-muted);
+}
+
+.w-progress-bar {
+    height: 8px;
+    border-radius: 999px;
+    background: var(--w-cream-2);
+    overflow: hidden;
+}
+
+.w-progress-bar span {
+    display: block;
+    height: 100%;
+    background: var(--w-gold);
+    border-radius: 999px;
+}
+
+.w-challenge-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 260px;
+    margin: 6px 0;
+    padding: 26px 20px;
+    border-radius: 24px;
+    background: var(--w-card);
+    box-shadow: 0 1px 3px rgba(35, 38, 42, 0.08), 0 10px 30px rgba(35, 38, 42, 0.08);
+    border: 1.5px solid rgba(176, 141, 87, 0.45);
+    text-align: center;
+}
+
+.w-challenge-kicker {
+    margin: 0 0 8px;
+    font-size: 0.8rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--w-gold-dark);
+}
+
+.w-challenge-emoji {
+    font-size: 64px;
+    line-height: 1.2;
+}
+
+.w-challenge-text {
+    margin: 12px 0 0;
+    font-size: 1.7rem;
+    line-height: 1.25;
+}
+
+.w-challenge-sub {
+    margin: 10px 0 0;
+    color: var(--w-muted);
+}
+
+.w-challenge-loading {
+    margin: 40px 0;
+    text-align: center;
+    color: var(--w-muted);
+    font-size: 1.15rem;
+}
+
+.w-done-card h2 {
+    margin: 6px 0 4px;
+    font-size: 1.7rem;
+}
+
+.w-done-card p {
+    margin: 0 0 18px;
+    color: var(--w-muted);
+    font-size: 1.15rem;
+}
+
+.w-done-card .w-btn + .w-btn {
+    margin-top: 10px;
+}
+
+.w-board {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.w-board li {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 16px;
+    margin-bottom: 8px;
+    border-radius: 16px;
+    background: var(--w-card);
+    border: 1px solid var(--w-rule);
+    font-size: 1.15rem;
+}
+
+.w-board li.me {
+    border-color: var(--w-gold);
+    box-shadow: 0 0 0 2px rgba(176, 141, 87, 0.35);
+}
+
+.w-board-rank {
+    width: 34px;
+    text-align: center;
+    font-family: var(--w-display);
+    font-size: 1.3rem;
+    color: var(--w-gold-dark);
+}
+
+.w-board-name {
+    flex: 1;
+}
+
+.w-board-count {
+    font-family: var(--w-body);
+    font-weight: 600;
+    font-variant-numeric: lining-nums;
+    white-space: nowrap;
+    font-size: 1.1rem;
+    color: var(--w-green);
+}
+
+.w-confirm-text {
+    margin: 4px 0 8px;
     font-family: var(--w-display);
     font-size: 1.25rem;
 }
 
-/* ---------- Other popups and messages: same fonts and colours ---------- */
-.popup-modal .modal-content {
-    background: var(--w-cream);
-    color: var(--w-ink);
-    border-radius: 16px;
-}
-
-.popup-modal .modal-title {
-    font-family: var(--w-display);
-}
-
-.wedding-guest .popup-modal .btn-primary-2 {
-    background: var(--w-green) !important;
-    border-color: var(--w-green) !important;
-    color: #fff !important;
+/* Toast */
+.w-toast {
+    position: fixed;
+    left: 50%;
+    bottom: calc(92px + var(--w-safe-bottom));
+    z-index: 3200;
+    max-width: 90vw;
+    padding: 12px 20px;
     border-radius: 999px;
-    min-height: 48px;
-    font-size: 1.1rem;
+    background: var(--w-ink);
+    color: #fff;
+    font-size: 1.05rem;
+    text-align: center;
+    transform: translate(-50%, 20px);
+    opacity: 0;
+    transition: all 0.25s ease;
+    pointer-events: none;
+}
+
+.w-toast.show {
+    transform: translate(-50%, 0);
+    opacity: 1;
 }

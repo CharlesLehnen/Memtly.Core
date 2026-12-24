@@ -14,6 +14,26 @@ class UploadBox {
 
     init() {
         this.initializeDropZones();
+
+        // Wedding: let the home screen and challenges open the camera or the photo picker directly.
+        // Must be called straight from a tap, or iPhones refuse to open the picker.
+        window.weddingOpenPicker = (mode) => {
+            const input = $('form.file-uploader-form input.upload-input').first();
+            if (input.length === 0) {
+                return false;
+            }
+            if (mode === 'camera') {
+                input.attr('accept', 'image/*,video/*');
+                input.attr('capture', 'environment');
+                input.removeAttr('multiple');
+            } else {
+                this.setGalleryMode(input);
+            }
+            this.weddingPicking = true;
+            input[0].click();
+            setTimeout(() => { this.weddingPicking = false; }, 500);
+            return true;
+        };
     }
 
     isIdentityRequired() {
@@ -25,6 +45,17 @@ class UploadBox {
     }
 
     triggerSelector(event) {
+        // Wedding: clicks bubbling up from window.weddingOpenPicker's input.click() are not new taps
+        if (this.weddingPicking || (event && event.target && event.target.classList && event.target.classList.contains('upload-input'))) {
+            return;
+        }
+
+        // Wedding: the big button asks "camera or library?" in the wedding look
+        if (typeof window.weddingChooseSource === 'function') {
+            window.weddingChooseSource();
+            return;
+        }
+
         if (this.isIdentityRequired()) {
             displayIdentityCheck(true, () => {
                 this.triggerSelector(event);
@@ -229,7 +260,8 @@ class UploadBox {
         // Handle browse selected files
         dataRefs.input.addEventListener('change', (event) => {
             dataRefs.files = event.target.files;
-            this.handleFiles(dataRefs);
+            // Wedding: wait until the guest's sign-in has finished, so the upload is tied to their account.
+            Promise.resolve(window.weddingJoining).catch(() => null).then(() => this.handleFiles(dataRefs));
         }, false);
     }
 
@@ -431,6 +463,10 @@ class UploadBox {
                             }
 
                             refreshGalleryPage();
+                            document.dispatchEvent(new CustomEvent('wedding:uploaded', { detail: { count: uploadedCount, errors } }));
+                            if (window.weddingHandlesUploads === true) {
+                                return;
+                            }
 
                             if (response.requiresReview) {
                                 displayMessage(localization.translate('Upload'), localization.translate('Upload_Success_Pending_Review'), errors);

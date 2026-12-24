@@ -139,9 +139,9 @@ export function displayIdentityCheckPopup(name, email, nameRequired, emailRequir
 
     let identityCheckFields = [{
         Id: 'identity-name',
-        Name: 'What\'s your first name?',
+        Name: 'What\'s your name?',
         Value: name,
-        Hint: 'So everyone knows who shared each photo.',
+        Hint: '',
         Placeholder: 'Your name'
     }];
 

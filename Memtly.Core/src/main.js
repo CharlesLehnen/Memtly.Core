@@ -16,6 +16,7 @@ import initSponsors from '@modules/sponsors';
 import initQrCodes from '@modules/qr-codes';
 import initChecklistContainers from '@modules/checklist-container';
 import { displayMessage } from '@modules/message-box';
+import initWedding from '@modules/wedding';
 
 const app = {
     initialized: false,
@@ -43,6 +44,7 @@ async function init() {
     initQrCodes();
     initChecklistContainers();
     initIdentityCheck();
+    initWedding();
 
     app.config.theme = getSelectedTheme();
     app.initialized = true;
