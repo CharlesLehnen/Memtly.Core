@@ -129,7 +129,8 @@
     }
 }
 
-@if (imageGroups != null)
+@* Wedding: until the shared feed opens, guests don't see anyone's photos here. *@
+@if (imageGroups != null && Memtly.Core.Controllers.WeddingSchedule.CanSeeFeed(User, _identity))
 {
     foreach (var imageGroup in imageGroups)
     {

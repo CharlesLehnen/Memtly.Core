@@ -713,8 +713,9 @@ body > footer {
 }
 
 .w-name-hint {
-    margin: 10px 0 16px;
+    margin: -6px 0 14px;
     color: var(--w-muted);
+    font-style: italic;
 }
 
 .w-name-error {
@@ -848,7 +849,8 @@ body > footer {
 
 /* Challenges */
 .w-challenge-body,
-.w-board-body {
+.w-board-body,
+.w-mine-body {
     flex: 1;
     overflow-y: auto;
     display: flex;
@@ -1010,4 +1012,104 @@ body > footer {
 .w-toast.show {
     transform: translate(-50%, 0);
     opacity: 1;
+}
+
+
+/* Private post view (before the feed opens): save and delete only */
+.w-private-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 16px;
+}
+
+/* My photos */
+.w-mine-note,
+.w-mine-empty {
+    margin: 0;
+    color: var(--w-muted);
+    text-align: center;
+    font-style: italic;
+}
+
+.w-mine-empty {
+    margin: 30px 0 10px;
+    font-size: 1.2rem;
+}
+
+.w-mine-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+}
+
+.w-mine-item {
+    position: relative;
+    padding: 0;
+    border: 0;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: 6px;
+    background: var(--w-rule);
+}
+
+.w-mine-item img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.w-mine-play {
+    position: absolute;
+    right: 6px;
+    top: 6px;
+    color: #fff;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+
+.w-mine-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 6px;
+}
+
+/* Leaderboard sections */
+.w-board-title {
+    margin: 8px 0 0;
+    font-family: var(--w-display);
+    font-size: 1.25rem;
+    color: var(--w-green);
+}
+
+.w-board-title i {
+    color: var(--w-gold);
+    margin-right: 6px;
+}
+
+.w-board-empty {
+    margin: 0;
+    color: var(--w-muted);
+    font-style: italic;
+}
+
+/* Three tiles before Jan 1: challenges spans the row */
+.wedding-tile-wide {
+    grid-column: 1 / -1;
+}
+
+/* Quiet menu icon in the home screen's corner (My photos lives here) */
+.wedding-menu-btn {
+    position: absolute;
+    top: 44px;
+    right: 44px;
+    z-index: 2;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--w-muted);
+    font-size: 1.3rem;
 }

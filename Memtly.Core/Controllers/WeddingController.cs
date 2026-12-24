@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -83,7 +84,7 @@ namespace Memtly.Core.Controllers
                 name = (name ?? string.Empty).Trim();
                 if (name.Length == 0 || name.Length > 40 || HtmlSanitizer.MayContainXss(name) || name.Contains('~'))
                 {
-                    return Json(new { success = false, message = "Please type your first name." });
+                    return Json(new { success = false, message = "Please type your name." });
                 }
 
                 name = HtmlSanitizer.Sanitize(name).Trim();
@@ -181,6 +182,12 @@ namespace Memtly.Core.Controllers
                 }
 
                 var userId = _identity.IsValid(User) ? _identity.GetUserId(User) : 0;
+                var feedOpen = WeddingSchedule.CanSeeFeed(User, _identity);
+                if (!feedOpen && (userId == 0 || item.UserId != userId))
+                {
+                    return Json(new { success = false });
+                }
+
                 var comments = (await _database.GetGalleryItemComments(id))
                     .OrderBy(c => c.Timestamp)
                     .Select(c => new
@@ -208,12 +215,65 @@ namespace Memtly.Core.Controllers
                     liked = userId > 0 && await _database.CheckUserHasLikedGalleryItem(id, userId),
                     mine = userId > 0 && item.UserId == userId,
                     signedIn = userId > 0,
+                    feedOpen,
                     comments
                 });
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, $"Wedding post {id} failed - {ex?.Message}");
+            }
+
+            return Json(new { success = false });
+        }
+
+        /// <summary>The signed-in guest's own uploads, newest first (the "My photos" page).</summary>
+        [HttpGet]
+        public async Task<IActionResult> Mine()
+        {
+            try
+            {
+                if (!_identity.IsValid(User))
+                {
+                    return Json(new { success = true, items = Array.Empty<object>() });
+                }
+
+                var userId = _identity.GetUserId(User);
+                var items = (await _database.GetGalleryItems(new GalleryItemSearch()
+                {
+                    UserId = userId,
+                    ItemState = new GalleryItemStateFilter() { Approved = ItemOwner.UserOnly, Pending = ItemOwner.UserOnly }
+                })) ?? new List<GalleryItemModel>();
+
+                var galleries = new Dictionary<int, string>();
+                var result = new List<object>();
+                foreach (var item in items.Where(x => x.UserId == userId).OrderByDescending(x => x.UploadedDate))
+                {
+                    if (!galleries.TryGetValue(item.GalleryId, out var identifier))
+                    {
+                        identifier = (await _database.GetGallery(item.GalleryId))?.Identifier ?? string.Empty;
+                        galleries[item.GalleryId] = identifier;
+                    }
+
+                    if (string.IsNullOrEmpty(identifier) || item.State != GalleryItemState.Approved)
+                    {
+                        continue;
+                    }
+
+                    result.Add(new
+                    {
+                        id = item.Id,
+                        type = item.MediaType.ToString().ToLower(),
+                        thumb = $"/{Directories.Public.Thumbnails}/{identifier}/{Uri.EscapeDataString(Path.GetFileNameWithoutExtension(item.Title))}.webp",
+                        src = $"/{Directories.Public.Uploads}/{identifier}/{Uri.EscapeDataString(item.Title)}"
+                    });
+                }
+
+                return Json(new { success = true, items = result });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, $"Wedding mine failed - {ex?.Message}");
             }
 
             return Json(new { success = false });
@@ -356,15 +416,97 @@ namespace Memtly.Core.Controllers
             var me = _identity.IsValid(User) ? _identity.GetUserId(User).ToString() : string.Empty;
             var store = await ReadStore();
 
-            var rows = store.Done
+            var challenges = store.Done
                 .Where(x => x.Value.Count > 0)
                 .Select(x => new { id = x.Key, name = store.Names.TryGetValue(x.Key, out var n) ? n : "A guest", count = x.Value.Count })
                 .OrderByDescending(x => x.count)
                 .ThenBy(x => x.name)
                 .Take(25)
-                .Select(x => new { x.name, x.count, me = x.id == me });
+                .Select(x => new { x.name, x.count, me = x.id == me })
+                .ToList();
 
-            return Json(new { rows });
+            // Most photos and videos shared, counted per guest account (or per name for older uploads).
+            var photos = new List<object>();
+            try
+            {
+                var items = await _database.GetGalleryItems(new GalleryItemSearch()
+                {
+                    ItemState = new GalleryItemStateFilter() { Approved = ItemOwner.All, Pending = ItemOwner.None }
+                }) ?? new List<GalleryItemModel>();
+
+                photos = items
+                    .GroupBy(x => x.UserId != null ? $"u{x.UserId}" : $"n{(x.UploadedBy ?? string.Empty).Trim().ToLowerInvariant()}")
+                    .Select(g =>
+                    {
+                        var latest = g.OrderByDescending(x => x.UploadedDate).First();
+                        var name = string.IsNullOrWhiteSpace(latest.UploadedBy) || latest.UploadedBy.Equals("Anonymous", StringComparison.OrdinalIgnoreCase) ? "A guest" : latest.UploadedBy;
+                        return new { key = g.Key, name, count = g.Count() };
+                    })
+                    .OrderByDescending(x => x.count)
+                    .ThenBy(x => x.name)
+                    .Take(25)
+                    .Select(x => (object)new { x.name, x.count, me = me.Length > 0 && x.key == $"u{me}" })
+                    .ToList();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, $"Wedding photo leaderboard failed - {ex?.Message}");
+            }
+
+            return Json(new { challenges, photos });
+        }
+    }
+
+    /// <summary>
+    /// When the shared feed opens to guests. Before then guests only see their own photos.
+    /// WEDDING_FEED=open|closed forces it; WEDDING_FEED_OPENS_AT (ISO time) moves the opening.
+    /// </summary>
+    public static class WeddingSchedule
+    {
+        // 7 AM Central on January 1, 2027
+        private static readonly DateTimeOffset DefaultOpensAt = new DateTimeOffset(2027, 1, 1, 7, 0, 0, TimeSpan.FromHours(-6));
+
+        public static DateTimeOffset OpensAt
+        {
+            get
+            {
+                var value = Environment.GetEnvironmentVariable("WEDDING_FEED_OPENS_AT");
+                return !string.IsNullOrWhiteSpace(value) && DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) ? at : DefaultOpensAt;
+            }
+        }
+
+        public static bool IsOpen
+        {
+            get
+            {
+                var mode = (Environment.GetEnvironmentVariable("WEDDING_FEED") ?? "auto").Trim().ToLowerInvariant();
+                if (mode == "open") return true;
+                if (mode == "closed") return false;
+                return DateTimeOffset.UtcNow >= OpensAt;
+            }
+        }
+
+        /// <summary>The admin (not a guest account) always sees everything.</summary>
+        public static bool IsStaff(ClaimsPrincipal? user, IIdentityHelper identity)
+        {
+            return user != null && identity.IsValid(user) && !WeddingController.IsGuestUsername(user.Identity?.Name);
+        }
+
+        public static bool CanSeeFeed(ClaimsPrincipal? user, IIdentityHelper identity)
+        {
+            return IsOpen || IsStaff(user, identity);
+        }
+
+        /// <summary>Seconds until the feed opens, or 0 once it has (for a timed page refresh).</summary>
+        public static long SecondsUntilOpen
+        {
+            get
+            {
+                if (IsOpen) return 0;
+                var mode = (Environment.GetEnvironmentVariable("WEDDING_FEED") ?? "auto").Trim().ToLowerInvariant();
+                if (mode == "closed") return 0;
+                return Math.Max(0, (long)Math.Ceiling((OpensAt - DateTimeOffset.UtcNow).TotalSeconds));
+            }
         }
     }
 
@@ -404,6 +546,46 @@ namespace Memtly.Core.Controllers
             new("photographer", "📷", "The photographer, caught in the act"),
             new("travel", "✈️", "The guest who travelled the farthest"),
             new("recreate", "🖼️", "Recreate an old photo with someone"),
+            new("firstdance", "🎶", "The first dance"),
+            new("ring", "💍", "The rings up close"),
+            new("dress", "👗", "The bride's dress in all its glory"),
+            new("groomlaugh", "😄", "Charlie laughing"),
+            new("bridelaugh", "😆", "Jilla laughing"),
+            new("hat", "🎉", "Someone in a party hat"),
+            new("noisemaker", "📯", "A noisemaker mid-blow"),
+            new("confetti", "🎊", "Confetti in the air"),
+            new("sparkler", "🎇", "Something glowing in the dark"),
+            new("countdownclock", "⏰", "A clock at 11:59"),
+            new("resolution", "📝", "A guest holding up their New Year's resolution"),
+            new("snow", "❄️", "Snow, frost or anything wintry"),
+            new("depot", "🚂", "A detail of The Depot's old train-station building"),
+            new("menu", "🍽️", "Your dinner, before the first bite"),
+            new("chef", "👨‍🍳", "Someone who made tonight delicious"),
+            new("bartender", "🧊", "Your bartender making your drink"),
+            new("cousins", "👨‍👩‍👧‍👦", "All the cousins in one photo"),
+            new("bridalparty", "💐", "The wedding party being silly"),
+            new("bouquet", "💐", "The bouquet"),
+            new("placecard", "🏷️", "Your place card"),
+            new("highfive", "🙌", "Two people high-fiving"),
+            new("dip", "🕺", "A dance-floor dip"),
+            new("conga", "🚃", "A conga line (start one!)"),
+            new("airguitar", "🎸", "Someone playing air guitar"),
+            new("singalong", "🎤", "A group singing along"),
+            new("sleepy", "😴", "The first guest to look sleepy"),
+            new("selfiestranger", "🤳", "A selfie with three people you didn't know before tonight"),
+            new("jump", "🦘", "Your table, all jumping at once"),
+            new("heart", "🫶", "Hands making a heart"),
+            new("candid", "🕵️", "A candid moment nobody noticed you catching"),
+            new("outfitdetail", "👔", "The best tie, bow tie or accessory"),
+            new("drinks", "🍹", "The most colourful drink in the room"),
+            new("babyphoto", "👶", "The youngest guest"),
+            new("veteran", "🎖️", "The guest who has been to the most weddings"),
+            new("sunset", "🌇", "The view outside"),
+            new("blur", "💫", "A motion-blur dance photo"),
+            new("mirror", "🪞", "A mirror selfie"),
+            new("shadows", "🌙", "A shadow or silhouette photo"),
+            new("goofy", "🤪", "Your goofiest face with someone"),
+            new("love", "❤️", "Something that sums up Jilla and Charlie"),
         };
     }
 }

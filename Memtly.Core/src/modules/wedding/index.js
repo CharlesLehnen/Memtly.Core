@@ -9,6 +9,7 @@ const W = {
     challenges: [],
     done: [],
     current: null,
+    feedOpen: true,           // false until 7 AM Central on Jan 1: guests see only their own photos
     saveCache: {}             // src -> File, so a second tap can share instantly
 };
 
@@ -108,6 +109,7 @@ function askName(action, syncAction) {
         <div class="w-sheet-card w-name-card">
             <img class="wedding-monogram" src="/_content/Memtly.Core/images/wedding-monogram.png" alt="" />
             <label for="w-name-input" class="w-name-label">What's your name?</label>
+            <p class="w-name-hint">You'll only be asked once.</p>
             <input id="w-name-input" class="w-name-input" type="text" autocomplete="name" autocapitalize="words" maxlength="40" placeholder="Your name" value="${esc(W.name)}" />
             <p class="w-name-error" hidden></p>
             <button type="button" class="w-btn w-btn-primary w-name-go">Continue</button>
@@ -144,6 +146,8 @@ function askName(action, syncAction) {
 function showView(view, { push = true } = {}) {
     const home = $('#wedding-home');
     $('#w-challenge').remove();
+    if (view !== 'mine') $('#w-mine').remove();
+    if (view === 'feed' && !W.feedOpen) view = 'home';
     if (view === 'home') {
         home.removeClass('hidden');
     } else {
@@ -151,6 +155,9 @@ function showView(view, { push = true } = {}) {
     }
     if (view === 'challenge') {
         openChallenges();
+    }
+    if (view === 'mine') {
+        openMine();
     }
     if (push) {
         const hash = view === 'home' ? '' : `#${view}`;
@@ -165,11 +172,12 @@ function openPicker(mode) {
 }
 
 function startUpload(mode) {
-    // Open the picker inside the tap; switch to the feed so progress shows there.
+    // Open the picker inside the tap; then show where the photos will appear
+    // (the shared feed once it is open, before that the guest's own photos).
     withName(null, {
         syncAction: () => {
             openPicker(mode);
-            showView('feed');
+            showView(W.feedOpen ? 'feed' : 'mine');
         }
     });
 }
@@ -285,6 +293,7 @@ function openPost(id, focusComment) {
             return;
         }
 
+        const social = post.feedOpen !== false;
         const media = post.type === 'video'
             ? `<video src="${esc(post.src)}" poster="${esc(post.thumb)}" controls playsinline preload="metadata"></video>`
             : `<img src="${esc(post.src)}" alt="Photo shared by ${esc(post.name)}" />`;
@@ -294,7 +303,7 @@ function openPost(id, focusComment) {
                 <div class="w-post-bar">
                     <button type="button" class="w-icon-btn w-post-close" aria-label="Back"><i class="fa-solid fa-chevron-left"></i></button>
                     <span class="w-post-bar-title">Photo</span>
-                    ${post.mine ? '<button type="button" class="w-icon-btn w-post-delete" aria-label="Delete my photo"><i class="fa-regular fa-trash-can"></i></button>' : '<span class="w-icon-btn"></span>'}
+                    ${post.mine && social ? '<button type="button" class="w-icon-btn w-post-delete" aria-label="Delete my photo"><i class="fa-regular fa-trash-can"></i></button>' : '<span class="w-icon-btn"></span>'}
                 </div>
                 <div class="w-post-scroll">
                     <header class="w-post-head">
@@ -303,23 +312,27 @@ function openPost(id, focusComment) {
                         <time>${esc(relativeTime(post.time))}</time>
                     </header>
                     <div class="w-post-full">${media}</div>
-                    <div class="w-post-actions">
+                    ${social ? `<div class="w-post-actions">
                         <button type="button" class="w-act w-like ${post.liked ? 'liked' : ''}" data-like="${post.id}" aria-label="Like"><i class="fa-regular fa-heart w-off"></i><i class="fa-solid fa-heart w-on"></i></button>
                         <button type="button" class="w-act w-focus-comment" aria-label="Comment"><i class="fa-regular fa-comment"></i></button>
                         <button type="button" class="w-act w-save" data-save="${esc(post.src)}" aria-label="Save to my phone"><i class="fa-solid fa-download"></i></button>
                     </div>
                     <div class="w-likes" data-count="${post.likes}">${post.likes === 1 ? '1 like' : `${post.likes} likes`}</div>
-                    <div class="w-comments">${post.comments.map(commentHtml).join('') || '<p class="w-no-comments">No comments yet. Be the first!</p>'}</div>
+                    <div class="w-comments">${post.comments.map(commentHtml).join('') || '<p class="w-no-comments">No comments yet. Be the first!</p>'}</div>` : `<div class="w-private-actions">
+                        <button type="button" class="w-btn w-btn-primary w-btn-big w-save" data-save="${esc(post.src)}"><i class="fa-solid fa-download"></i> Save to my phone</button>
+                        ${post.mine ? '<button type="button" class="w-btn w-btn-outline w-btn-big w-post-delete"><i class="fa-regular fa-trash-can"></i> Delete</button>' : ''}
+                    </div>`}
                 </div>
-                <form class="w-composer" autocomplete="off">
+                ${social ? `<form class="w-composer" autocomplete="off">
                     <input type="text" class="w-composer-input" maxlength="2000" placeholder="Add a comment${W.name ? ` as ${esc(W.name)}` : ''}…" enterkeyhint="send" />
                     <button type="submit" class="w-composer-post" disabled>Post</button>
-                </form>
+                </form>` : ''}
             </div>`, 'w-sheet-full');
 
         // Pinch-zoom-free double tap to like, like Instagram
         let lastTap = 0;
         sheet.on('click', '.w-post-full img', () => {
+            if (!social) return;
             const now = Date.now();
             if (now - lastTap < 350) {
                 withName(() => { if (!$(`#w-post .w-like`).hasClass('liked')) toggleLike(post.id); });
@@ -391,7 +404,7 @@ function refreshCard(id) {
 function confirmDelete(id) {
     const sheet = openSheet('w-confirm', `
         <div class="w-sheet-card w-sheet-bottom">
-            <p class="w-confirm-text">Delete this photo for everyone?</p>
+            <p class="w-confirm-text">Delete this photo?</p>
             <button type="button" class="w-btn w-btn-danger w-btn-big" data-yes>Delete</button>
             <button type="button" class="w-btn w-btn-text" data-no>Keep it</button>
         </div>`, 'w-sheet-end');
@@ -401,7 +414,8 @@ function confirmDelete(id) {
         $.ajax({ url: '/Wedding/DeleteMine', method: 'POST', data: { id } }).done(res => {
             if (res && res.success) {
                 closeSheet('w-post');
-                $(`.w-post[data-post-id="${id}"]`).remove();
+                $(`.w-post[data-post-id="${id}"], .w-mine-item[data-post-open="${id}"]`).remove();
+                if ($('#w-mine').length && $('.w-mine-item').length === 0) renderMine([]);
                 toast('Deleted.');
             } else {
                 toast(res && res.message ? res.message : 'It could not be deleted.');
@@ -412,36 +426,29 @@ function confirmDelete(id) {
 
 // ------------------------------------------------------------------ challenges
 
-// Each guest gets their own order, so not everyone chases the same shot at once.
-function seededOrder(list, seed) {
-    let h = 2166136261;
-    for (const ch of seed) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
-    const rand = () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 100000) / 100000; };
-    const out = list.slice();
-    for (let i = out.length - 1; i > 0; i--) {
-        const j = Math.floor(rand() * (i + 1));
-        [out[i], out[j]] = [out[j], out[i]];
-    }
-    return out;
+// Random every time, skipping what the guest has done and what they saw recently.
+function recentChallenges() {
+    try { return JSON.parse(sessionStorage.getItem('wedding-recent') || '[]'); } catch { return []; }
 }
 
-function skipped() {
-    try { return JSON.parse(localStorage.getItem('wedding-skipped') || '[]'); } catch { return []; }
-}
-
-function setSkipped(list) {
-    try { localStorage.setItem('wedding-skipped', JSON.stringify(list)); } catch { }
+function rememberChallenge(id) {
+    const recent = recentChallenges().filter(x => x !== id);
+    recent.push(id);
+    try { sessionStorage.setItem('wedding-recent', JSON.stringify(recent.slice(-25))); } catch { }
 }
 
 function nextChallenge() {
-    const order = seededOrder(W.challenges, W.name || 'guest');
-    const skip = skipped();
-    let next = order.find(c => !W.done.includes(c.id) && !skip.includes(c.id));
-    if (!next && skip.length > 0) {
-        setSkipped([]);
-        next = order.find(c => !W.done.includes(c.id));
-    }
-    return next || null;
+    const open = W.challenges.filter(c => !W.done.includes(c.id));
+    if (open.length === 0) return null;
+    const recent = recentChallenges();
+    // Avoid repeats while there are enough fresh ones left.
+    const keep = Math.min(recent.length, open.length - 1);
+    const avoid = recent.slice(recent.length - keep);
+    const fresh = open.filter(c => !avoid.includes(c.id));
+    const pool = fresh.length > 0 ? fresh : open;
+    const next = pool[Math.floor(Math.random() * pool.length)];
+    rememberChallenge(next.id);
+    return next;
 }
 
 function loadChallenges() {
@@ -515,7 +522,6 @@ function renderChallenge() {
             });
         })
         .on('click.challenge', '.w-challenge-skip', () => {
-            setSkipped([...skipped(), next.id]);
             renderChallenge();
         });
 }
@@ -554,17 +560,83 @@ function openLeaderboard() {
     sheet.on('click', '.w-board-close', () => closeSheet('w-board'));
 
     $.ajax({ url: '/Wedding/Leaderboard', method: 'GET', cache: false }).done(res => {
-        const rows = (res && res.rows) || [];
         const medals = ['🥇', '🥈', '🥉'];
-        sheet.find('.w-board-body').html(rows.length === 0
-            ? '<p class="w-challenge-loading">Nobody has finished a challenge yet. Be the first!</p>'
+        const list = (rows, one, many, empty) => rows.length === 0
+            ? `<p class="w-board-empty">${empty}</p>`
             : `<ol class="w-board">${rows.map((r, i) => `
                 <li class="${r.me ? 'me' : ''}">
                     <span class="w-board-rank">${medals[i] || i + 1}</span>
                     <span class="w-board-name">${esc(r.name)}${r.me ? ' (you)' : ''}</span>
-                    <span class="w-board-count">${r.count} ${r.count === 1 ? "photo" : "photos"}</span>
-                </li>`).join('')}</ol>`);
+                    <span class="w-board-count">${r.count} ${r.count === 1 ? one : many}</span>
+                </li>`).join('')}</ol>`;
+        sheet.find('.w-board-body').html(`
+            <h3 class="w-board-title"><i class="fa-solid fa-trophy"></i> Challenges completed</h3>
+            ${list((res && res.challenges) || [], 'challenge', 'challenges', 'Nobody has finished a challenge yet. Be the first!')}
+            <h3 class="w-board-title"><i class="fa-solid fa-camera"></i> Most photos shared</h3>
+            ${list((res && res.photos) || [], 'photo', 'photos', 'No photos yet. Be the first!')}`);
     });
+}
+
+// A small menu behind the home screen's corner icon (My photos, leaderboard).
+function openMenu() {
+    const sheet = openSheet('w-menu', `
+        <div class="w-sheet-card w-sheet-bottom">
+            <button type="button" class="w-btn w-btn-outline w-btn-big" data-menu="mine"><i class="fa-solid fa-image"></i> My photos</button>
+            <button type="button" class="w-btn w-btn-outline w-btn-big" data-menu="board"><i class="fa-solid fa-ranking-star"></i> Leaderboard</button>
+            <button type="button" class="w-btn w-btn-text" data-menu="close">Close</button>
+        </div>`, 'w-sheet-end');
+    sheet.on('click', '[data-menu]', (e) => {
+        const choice = $(e.currentTarget).data('menu');
+        closeSheet('w-menu');
+        if (choice === 'mine') withName(() => showView('mine'));
+        if (choice === 'board') openLeaderboard();
+    });
+    sheet.on('click', (e) => { if (e.target === sheet[0]) closeSheet('w-menu'); });
+}
+
+// ------------------------------------------------------------------ my photos (before the feed opens)
+
+function openMine() {
+    const sheet = openSheet('w-mine', `
+        <div class="w-challenge-view">
+            <div class="w-post-bar">
+                <button type="button" class="w-icon-btn" data-wedding-action="home" aria-label="Home"><i class="fa-solid fa-house"></i></button>
+                <span class="w-post-bar-title">My photos</span>
+                <span class="w-icon-btn"></span>
+            </div>
+            <div class="w-mine-body"><p class="w-challenge-loading">Loading…</p></div>
+        </div>`, 'w-sheet-full w-sheet-challenge');
+    sheet.on('click', '.w-mine-add', (e) => startUpload($(e.currentTarget).data('mode')));
+    loadMine();
+}
+
+function loadMine() {
+    if (!hasAccount()) {
+        renderMine([]);
+        return;
+    }
+    $.ajax({ url: '/Wedding/Mine', method: 'GET', cache: false })
+        .done(res => renderMine((res && res.items) || []))
+        .fail(() => $('#w-mine .w-mine-body').html('<p class="w-challenge-loading">Sorry, your photos could not load. Please try again.</p>'));
+}
+
+function renderMine(items) {
+    const body = $('#w-mine .w-mine-body');
+    if (body.length === 0) return;
+    const add = `<div class="w-mine-actions">
+            <button type="button" class="w-btn w-btn-primary w-mine-add" data-mode="camera"><i class="fa-solid fa-camera"></i> Take a photo</button>
+            <button type="button" class="w-btn w-btn-outline w-mine-add" data-mode="gallery"><i class="fa-solid fa-images"></i> Upload</button>
+        </div>`;
+    if (items.length === 0) {
+        body.html(`<p class="w-mine-empty">Photos and videos you share will show up here.</p>${add}`);
+        return;
+    }
+    body.html(`<p class="w-mine-note">Only you can see these for now.<br />Everyone's photos will be shared on January 1.</p>
+        <div class="w-mine-grid">${items.map(it => `
+            <button type="button" class="w-mine-item" data-post-open="${it.id}" aria-label="Open">
+                <img src="${esc(it.thumb)}" alt="" loading="lazy" />
+                ${it.type === 'video' ? '<span class="w-mine-play"><i class="fa-solid fa-play"></i></span>' : ''}
+            </button>`).join('')}</div>${add}`);
 }
 
 // ------------------------------------------------------------------ wiring
@@ -582,6 +654,15 @@ function bind() {
                 break;
             case 'feed':
                 showView('feed');
+                break;
+            case 'mine':
+                withName(() => showView('mine'));
+                break;
+            case 'leaderboard':
+                openLeaderboard();
+                break;
+            case 'menu':
+                openMenu();
                 break;
             case 'challenge':
                 closeSheet('w-board');
@@ -617,8 +698,11 @@ function bind() {
             W.pendingChallenge = null;
             completeChallenge(id);
         } else if (count > 0) {
-            toast(count === 1 ? 'Thank you! Your photo is up.' : `Thank you! ${count} photos are up.`);
+            toast(W.feedOpen
+                ? (count === 1 ? 'Thank you! Your photo is up.' : `Thank you! ${count} photos are up.`)
+                : (count === 1 ? 'Thank you! Your photo is saved.' : `Thank you! ${count} photos are saved.`));
         }
+        if ($('#w-mine').length) loadMine();
     });
 
     // New posts arrive by scroll loading; give them times too.
@@ -632,10 +716,22 @@ function bind() {
     window.addEventListener('hashchange', () => route(false));
 }
 
+// Reload when the shared feed opens, so open phones switch over at 7 AM by themselves.
+function scheduleOpening(seconds) {
+    if (W.feedOpen || !(seconds > 0) || seconds > 3 * 24 * 3600) return;
+    const at = Date.now() + seconds * 1000 + 5000;
+    const check = () => { if (Date.now() >= at) location.reload(); };
+    setTimeout(check, seconds * 1000 + 5000);
+    // Phones pause timers in the background; check again when the page comes back.
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+}
+
 function route(push) {
     const hash = location.hash.replace('#', '');
     if (hash === 'feed') {
         showView('feed', { push });
+    } else if (hash === 'mine' && hasAccount()) {
+        showView('mine', { push });
     } else if (hash === 'challenge' && hasAccount()) {
         showView('challenge', { push });
     } else {
@@ -648,6 +744,9 @@ function init() {
     if (!isGuestPage()) return;
 
     W.name = document.body.dataset.guestName || '';
+    const home = document.getElementById('wedding-home');
+    W.feedOpen = home.dataset.feedOpen !== 'false';
+    scheduleOpening(parseInt(home.dataset.opensIn || '0', 10));
     W.signedIn = document.body.dataset.guestAccount === 'true';
     if (W.name) {
         $('form.file-uploader-form').attr('data-identity-required', 'false');

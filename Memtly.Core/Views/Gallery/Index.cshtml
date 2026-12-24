@@ -50,7 +50,12 @@
 @* ===== Wedding: home screen (four big choices) and the feed's top bar ===== *@
 @if (Model?.ViewMode != ViewMode.Presentation && Model?.ViewMode != ViewMode.Slideshow)
 {
-    <div id="wedding-home" class="wedding-home" aria-label="Home">
+    var weddingFeedOpen = Memtly.Core.Controllers.WeddingSchedule.CanSeeFeed(User, _identity);
+    <div id="wedding-home" class="wedding-home" aria-label="Home" data-feed-open="@weddingFeedOpen.ToString().ToLower()" data-opens-in="@Memtly.Core.Controllers.WeddingSchedule.SecondsUntilOpen">
+        @if (!weddingFeedOpen)
+        {
+            <button type="button" class="wedding-menu-btn" data-wedding-action="menu" aria-label="Menu"><i class="fa-solid fa-bars"></i></button>
+        }
         <div class="wedding-home-frame">
             <div class="wedding-home-intro">
                 <img class="wedding-monogram" src="/_content/Memtly.Core/images/wedding-monogram.png" alt="" />
@@ -58,35 +63,49 @@
                 <h1 class="wedding-names">Jilla &amp; Charlie</h1>
                 <p class="wedding-lede">Help us remember every moment.</p>
             </div>
-            <div class="wedding-tiles">
-                <button type="button" class="wedding-tile" data-wedding-action="camera">
-                    <span class="wedding-tile-icon"><i class="fa-solid fa-camera"></i></span>
-                    <span class="wedding-tile-title">Take a photo</span>
-                    <span class="wedding-tile-sub">or a video</span>
-                </button>
-                <button type="button" class="wedding-tile" data-wedding-action="upload">
-                    <span class="wedding-tile-icon"><i class="fa-solid fa-images"></i></span>
-                    <span class="wedding-tile-title">Upload photos</span>
-                    <span class="wedding-tile-sub">or videos</span>
-                </button>
-                <button type="button" class="wedding-tile" data-wedding-action="feed">
-                    <span class="wedding-tile-icon"><i class="fa-solid fa-heart"></i></span>
-                    <span class="wedding-tile-title">Shared photo feed</span>
-                    <span class="wedding-tile-sub">like, comment, save</span>
-                </button>
-                <button type="button" class="wedding-tile" data-wedding-action="challenge">
-                    <span class="wedding-tile-icon"><i class="fa-solid fa-trophy"></i></span>
-                    <span class="wedding-tile-title">Photo challenges</span>
-                    <span class="wedding-tile-sub">Leaderboard</span>
-                </button>
-            </div>
+            @* Until 7 AM Central on Jan 1 guests see their own photos only; then the shared feed opens. *@
+            @if (weddingFeedOpen)
+            {
+                <div class="wedding-tiles wedding-tiles-two">
+                    <button type="button" class="wedding-tile" data-wedding-action="upload">
+                        <span class="wedding-tile-icon"><i class="fa-solid fa-images"></i></span>
+                        <span class="wedding-tile-title">Upload photos</span>
+                        <span class="wedding-tile-sub">or videos</span>
+                    </button>
+                    <button type="button" class="wedding-tile" data-wedding-action="feed">
+                        <span class="wedding-tile-icon"><i class="fa-solid fa-heart"></i></span>
+                        <span class="wedding-tile-title">Shared photo feed</span>
+                        <span class="wedding-tile-sub">like, comment, save</span>
+                    </button>
+                </div>
+            }
+            else
+            {
+                <div class="wedding-tiles">
+                    <button type="button" class="wedding-tile" data-wedding-action="camera">
+                        <span class="wedding-tile-icon"><i class="fa-solid fa-camera"></i></span>
+                        <span class="wedding-tile-title">Take a photo</span>
+                        <span class="wedding-tile-sub">or a video</span>
+                    </button>
+                    <button type="button" class="wedding-tile" data-wedding-action="upload">
+                        <span class="wedding-tile-icon"><i class="fa-solid fa-images"></i></span>
+                        <span class="wedding-tile-title">Upload photos</span>
+                        <span class="wedding-tile-sub">or videos</span>
+                    </button>
+                    <button type="button" class="wedding-tile wedding-tile-wide" data-wedding-action="challenge">
+                        <span class="wedding-tile-icon"><i class="fa-solid fa-trophy"></i></span>
+                        <span class="wedding-tile-title">Photo challenges</span>
+                        <span class="wedding-tile-sub">Leaderboard</span>
+                    </button>
+                </div>
+            }
         </div>
     </div>
 
     <div class="wedding-topbar">
         <button type="button" class="wedding-topbar-btn" data-wedding-action="home" aria-label="Home"><i class="fa-solid fa-house"></i></button>
         <span class="wedding-topbar-title">Jilla &amp; Charlie</span>
-        <button type="button" class="wedding-topbar-btn" data-wedding-action="challenge" aria-label="Photo challenges"><i class="fa-solid fa-trophy"></i></button>
+        <button type="button" class="wedding-topbar-btn" data-wedding-action="leaderboard" aria-label="Leaderboard"><i class="fa-solid fa-trophy"></i></button>
     </div>
 }
 
