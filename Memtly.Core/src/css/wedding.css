@@ -267,7 +267,8 @@ body > footer {
 .popup-modal.wedding-welcome .modal-content {
     min-height: 100dvh;
     border: 46px solid transparent;
-    border-image: url('/_content/Memtly.Core/images/wedding-border.webp') 90 round;
+    /* webpackIgnore: the file is served by the app at runtime, not bundled */
+    border-image: /* webpackIgnore: true */ url('/_content/Memtly.Core/images/wedding-border.webp') 90 round;
     border-radius: 0;
     background: var(--w-cream);
     background-clip: padding-box;
