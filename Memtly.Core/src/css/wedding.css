@@ -1,0 +1,380 @@
+/* ============================================================
+   Wedding look for Memtly: Jilla & Charlie, December 31, 2026
+   Loaded after the theme (see Views/Shared/_Layout.cshtml).
+   .wedding-guest = every page outside /Account (what guests see)
+   .wedding-admin = /Account pages (admin only)
+   ============================================================ */
+
+:root {
+    --w-cream: #faf7f2;
+    --w-cream-2: #f2ece2;
+    --w-ink: #23262a;
+    --w-muted: #6f6a63;
+    --w-green: #3d4a3f;
+    --w-green-dark: #2f3a31;
+    --w-gold: #b08d57;
+    --w-rule: rgba(35, 38, 42, 0.14);
+    --w-display: 'Prata', Georgia, serif;
+    --w-body: 'Crimson Text', Georgia, serif;
+}
+
+/* ---------- Base (all pages) ---------- */
+html, body, #main-wrapper {
+    background: var(--w-cream) !important;
+    color: var(--w-ink) !important;
+}
+
+body {
+    font-family: var(--w-body);
+    font-size: 18px;
+}
+
+h1, h2, h3, h4, h5, h6, .display-6, .display-7 {
+    font-family: var(--w-display);
+    font-weight: 400;
+    color: var(--w-ink);
+}
+
+.text-contrast {
+    color: var(--w-ink) !important;
+}
+
+/* ---------- Top bar ---------- */
+nav.navbar {
+    background: var(--w-cream) !important;
+    border-bottom: 1px solid var(--w-rule);
+    box-shadow: none !important;
+    min-height: 56px;
+}
+
+nav.navbar .navbar-brand {
+    margin: 0 auto;
+}
+
+nav.navbar .navbar-logo {
+    display: none !important;
+}
+
+nav.navbar .navbar-title {
+    font-family: var(--w-display);
+    font-size: 1.35rem;
+    color: var(--w-ink) !important;
+    letter-spacing: 0.01em;
+}
+
+/* Guests: no theme / identity / login icons, no sponsor button, no Memtly footer bar */
+.wedding-guest nav.navbar .navbar-options,
+.wedding-guest .btn-show-sponsors,
+.btn-show-sponsors,
+body > footer {
+    display: none !important;
+}
+
+/* ---------- Big "Add your photos" button, fixed to the bottom of the screen ---------- */
+.wedding-guest header.file-uploader {
+    position: fixed;
+    left: 50%;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    z-index: 1030;
+    width: min(92vw, 440px);
+    padding: 0 !important;
+    background: transparent !important;
+}
+
+.wedding-guest header.file-uploader .container {
+    padding: 0 !important;
+    max-width: none;
+}
+
+.wedding-guest .upload_drop {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    margin: 0;
+    padding: 16px 24px !important;
+    min-height: 64px;
+    border: 0;
+    border-radius: 999px;
+    outline: none !important;
+    background: var(--w-green);
+    color: #fff !important;
+    box-shadow: 0 8px 24px rgba(35, 38, 42, 0.28);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.wedding-guest .upload_drop:active {
+    background: var(--w-green-dark);
+}
+
+.wedding-guest .upload_drop .upload_svg {
+    width: 34px;
+    height: 34px;
+    flex: none;
+    fill: #fff !important;
+}
+
+.wedding-guest .upload_drop h2 {
+    margin: 0 !important;
+    font-family: var(--w-display);
+    font-size: 1.4rem;
+    font-weight: 400;
+    color: #fff !important;
+}
+
+/* Desktop drag-and-drop highlight */
+.wedding-guest .upload_drop.highlight {
+    outline: 3px dashed var(--w-gold) !important;
+    outline-offset: 4px !important;
+    color: #fff !important;
+}
+
+/* ---------- Feed ---------- */
+.wedding-guest h6.display-6,             /* gallery title (already in the top bar) */
+.wedding-guest .review-counter,
+.wedding-guest .gallery-container-heading,
+.wedding-guest .image-group h1.display-7,
+.wedding-guest .btn-multi-select {
+    display: none !important;
+}
+
+.wedding-guest #main-gallery {
+    max-width: 560px;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+/* Gallery options (QR code, slideshow, admin buttons): computers only */
+@media (max-width: 991.98px) {
+    .wedding-guest #main-gallery + .col-lg-2 {
+        display: none !important;
+    }
+}
+
+.wedding-guest .image-container-single {
+    gap: 22px;
+}
+
+.wedding-guest .image-container-single .image-tile {
+    border: 0 !important;
+    border-radius: 14px !important;
+    overflow: hidden;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(35, 38, 42, 0.10), 0 6px 18px rgba(35, 38, 42, 0.06);
+}
+
+.wedding-guest .image-container-single .image-tile a {
+    position: relative;
+}
+
+.wedding-guest .image-container-single .image-tile a img {
+    height: auto;
+    min-height: 0;
+    max-height: 80vh;
+    object-fit: cover;
+    border-radius: 0;
+    box-shadow: none !important;
+}
+
+.wedding-guest .image-container-single .media-viewer-play {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 72px;
+    height: 72px;
+    transform: translate(-50%, -50%);
+    filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
+}
+
+.wedding-caption {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px 14px;
+}
+
+.wedding-caption-name {
+    font-family: var(--w-display);
+    font-size: 1.05rem;
+    color: var(--w-ink);
+}
+
+.wedding-caption-time {
+    font-size: 0.95rem;
+    color: var(--w-muted);
+    white-space: nowrap;
+}
+
+/* Empty gallery message */
+.wedding-guest #main-gallery h3.display-6 {
+    font-size: 1.5rem;
+    color: var(--w-muted);
+}
+
+/* ---------- Monogram footer, at the very bottom of the scroll ---------- */
+.wedding-footer {
+    text-align: center;
+    padding: 40px 20px 32px;
+    color: var(--w-muted);
+}
+
+.wedding-guest .wedding-footer {
+    padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px)); /* clear the fixed button */
+}
+
+.wedding-admin .wedding-footer {
+    display: none;
+}
+
+.wedding-footer-thanks {
+    margin: 0 0 18px;
+    font-style: italic;
+    font-size: 1.1rem;
+}
+
+.wedding-footer .wedding-monogram {
+    width: 34px;
+    height: auto;
+    opacity: 0.9;
+}
+
+.wedding-footer-date {
+    margin: 10px 0 0;
+    font-size: 0.8rem;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+}
+
+/* ---------- Welcome screen (the name prompt) ---------- */
+.popup-modal.wedding-welcome {
+    padding: 0 !important;
+    background: var(--w-cream);
+    overflow-y: auto;
+    z-index: 2000;
+}
+
+.popup-modal.wedding-welcome .modal-dialog {
+    max-width: 480px;
+    min-height: 100%;
+    margin: 0 auto;
+    display: flex;
+    align-items: stretch;
+}
+
+.popup-modal.wedding-welcome .modal-content {
+    min-height: 100dvh;
+    border: 46px solid transparent;
+    border-image: url('/_content/Memtly.Core/images/wedding-border.webp') 90 round;
+    border-radius: 0;
+    background: var(--w-cream);
+    background-clip: padding-box;
+    box-shadow: none;
+    color: var(--w-ink);
+}
+
+.popup-modal.wedding-welcome .modal-header {
+    display: none;
+}
+
+.popup-modal.wedding-welcome .modal-body {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 24px 8px;
+}
+
+.wedding-welcome-intro {
+    text-align: center;
+    margin-bottom: 28px;
+}
+
+.wedding-welcome-intro .wedding-monogram {
+    width: 38px;
+    height: auto;
+}
+
+.wedding-welcome-intro .wedding-date {
+    margin: 14px 0 6px;
+    font-size: 0.8rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--w-muted);
+}
+
+.wedding-welcome-intro .wedding-names {
+    margin: 0 0 16px;
+    font-family: var(--w-display);
+    font-size: 38px;
+    line-height: 1.15;
+}
+
+.wedding-welcome-intro .wedding-lede {
+    margin: 0 auto;
+    max-width: 26ch;
+    font-size: 1.15rem;
+    line-height: 1.4;
+}
+
+.popup-modal.wedding-welcome label {
+    display: block;
+    margin-bottom: 8px;
+    font-family: var(--w-display);
+    font-size: 1.2rem;
+    text-align: center;
+}
+
+.popup-modal.wedding-welcome .form-control {
+    height: 58px;
+    border: 1.5px solid var(--w-rule);
+    border-radius: 12px;
+    background: #fff;
+    color: var(--w-ink);
+    font-family: var(--w-body);
+    font-size: 1.3rem; /* 16px+ stops iPhones zooming in */
+    text-align: center;
+}
+
+.popup-modal.wedding-welcome .form-control:focus {
+    border-color: var(--w-green);
+    box-shadow: 0 0 0 3px rgba(61, 74, 63, 0.18);
+}
+
+.popup-modal.wedding-welcome .form-text {
+    margin-top: 8px;
+    text-align: center;
+    color: var(--w-muted);
+    font-size: 1rem;
+}
+
+.popup-modal.wedding-welcome .popup-modal-button {
+    height: 58px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--w-green) !important;
+    color: #fff !important;
+    font-family: var(--w-display);
+    font-size: 1.25rem;
+}
+
+/* ---------- Other popups and messages: same fonts and colours ---------- */
+.popup-modal .modal-content {
+    background: var(--w-cream);
+    color: var(--w-ink);
+    border-radius: 16px;
+}
+
+.popup-modal .modal-title {
+    font-family: var(--w-display);
+}
+
+.wedding-guest .popup-modal .btn-primary-2 {
+    background: var(--w-green) !important;
+    border-color: var(--w-green) !important;
+    color: #fff !important;
+    border-radius: 999px;
+    min-height: 48px;
+    font-size: 1.1rem;
+}

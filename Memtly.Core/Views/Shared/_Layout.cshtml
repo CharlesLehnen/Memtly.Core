@@ -126,8 +126,14 @@
         {
             <link rel="stylesheet" href="@WebpackHelper.GetAssetPath($"themes/{theme}.css")" asp-append-version="true" />
         }
+
+        <!-- Wedding look: last, so it wins over the theme -->
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Prata&family=Crimson+Text:ital,wght@0,400;0,600;1,400&display=swap" />
+        <link rel="stylesheet" href="@WebpackHelper.GetAssetPath("wedding.css")" asp-append-version="true" />
     </head>
-    <body data-theme="@theme" data-identity-check="@identityCheck.ToString().ToLower()">
+    <body class="@((Context?.Request.Path.StartsWithSegments("/Account") ?? false) ? "wedding-admin" : "wedding-guest")" data-theme="@theme" data-identity-check="@identityCheck.ToString().ToLower()">
         <!-- Navigation -->
         <nav class="navbar navbar-expand-lg">
             <div class="container px-3 px-lg-5 @(viewMode == ViewMode.Presentation || viewMode == ViewMode.Slideshow ? "justify-content-center" : string.Empty)">
@@ -230,9 +236,16 @@
             }
 
             @RenderBody()
+
+            <!-- Wedding footer: monogram at the very bottom of the scroll -->
+            <div class="wedding-footer">
+                <p class="wedding-footer-thanks">Thank you for sharing!</p>
+                <img class="wedding-monogram" src="/_content/Memtly.Core/images/wedding-monogram.png" alt="Jilla and Charlie" />
+                <p class="wedding-footer-date">December 31, 2026</p>
+            </div>
         </div>
 
-        <!-- Footer -->
+        <!-- Footer (hidden by wedding.css; kept for the GPL credit in the page source) -->
         <footer class="py-1">
             <div class="container">
                 <p class="m-0 text-white">
@@ -261,6 +274,23 @@
         <script src="@WebpackHelper.GetAssetPath("main.js")" asp-append-version="true"></script>
 
         @await RenderSectionAsync("Scripts", required: false)
+
+        <script>
+            // Wedding: show each photo's upload time in the guest's own time zone,
+            // including photos added later by scroll loading.
+            (function () {
+                var fmt = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };
+                function fill(root) {
+                    (root.querySelectorAll ? root : document).querySelectorAll('time.wedding-caption-time:not([data-done])').forEach(function (t) {
+                        var d = new Date(t.getAttribute('datetime'));
+                        if (!isNaN(d)) { t.textContent = d.toLocaleString(undefined, fmt); }
+                        t.setAttribute('data-done', '1');
+                    });
+                }
+                fill(document);
+                new MutationObserver(function () { fill(document); }).observe(document.body, { childList: true, subtree: true });
+            })();
+        </script>
 
         <partial name="~/Views/Shared/_Trackers.cshtml" />
     </body>

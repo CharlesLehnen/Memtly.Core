@@ -137,14 +137,15 @@ class UploadBox {
         input.attr('data-post-gallery-id', galleryId);
     }
 
+    // Exact types, not image/*: iOS Safari then converts HEIC photos to JPEG on upload.
     setGalleryMode(input) {
-        input.attr('accept', 'image/*,video/*');
+        input.attr('accept', 'image/jpeg,image/png,video/mp4,video/quicktime');
         input.attr('multiple', '');
         input.removeAttr('capture');
     }
 
     setCameraMode(input) {
-        input.attr('accept', 'image/*');
+        input.attr('accept', 'image/jpeg,image/png');
         input.attr('capture', 'environment');
         input.removeAttr('multiple');
     }

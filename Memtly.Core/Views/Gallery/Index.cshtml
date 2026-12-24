@@ -62,11 +62,10 @@
                         <use href="#icon-image-upload"></use>
                     </svg>
 
-                    <h2 class="strong my-2">@_localizer["Upload_Media"].Value</h2>
-                    <p class="small my-2">@(ViewBag.IsMobile ?? false ? _localizer["Click_To_Upload"].Value : _localizer["Drag_And_Drop"].Value)</p>
-                    <p class="small my-2">(@string.Join(", ", allowedFileTypes).ToLower())</p>
+                    @* Wedding: one plain call to action; file types and drag-and-drop hints removed *@
+                    <h2 class="strong my-2 wedding-upload-label">Add your photos</h2>
 
-                    <input class="position-absolute invisible upload-input" data-post-collection-id="@(Model!.Gallery.Type == GalleryType.Collection ? Model.Gallery.Id : 0)" data-post-gallery-id="@(Model!.Gallery.Type != GalleryType.Collection ? Model.Gallery.Id : 0)" data-post-key="@Model?.SecretKey" data-post-allow-camera="@(((ViewBag.IsMobile ?? false) && await _settings.GetOrDefault(MemtlyConfiguration.Gallery.CameraUploads, false)).ToString().ToLower())" type="file" multiple accept="image/*,video/*" />
+                    <input class="position-absolute invisible upload-input" data-post-collection-id="@(Model!.Gallery.Type == GalleryType.Collection ? Model.Gallery.Id : 0)" data-post-gallery-id="@(Model!.Gallery.Type != GalleryType.Collection ? Model.Gallery.Id : 0)" data-post-key="@Model?.SecretKey" data-post-allow-camera="@(((ViewBag.IsMobile ?? false) && await _settings.GetOrDefault(MemtlyConfiguration.Gallery.CameraUploads, false)).ToString().ToLower())" type="file" multiple accept="image/jpeg,image/png,video/mp4,video/quicktime" />
                 </fieldset>
             </form>
         </div>

@@ -25,7 +25,8 @@
                 }
             default:
                 {
-                    if (ViewBag.IsMobile ?? false)
+                    // Wedding: keep a one-photo-per-row feed on phones when Columns is 1
+                    if ((ViewBag.IsMobile ?? false) && columnCount != 1)
                     {
                         columnCount = 2;
                     }
@@ -187,6 +188,16 @@
                                         }
                                     }
                                 </a>
+                                @if (thumbnailStyle == ThumbnailStyle.Single)
+                                {
+                                    <div class="wedding-caption">
+                                        <span class="wedding-caption-name">@(string.IsNullOrWhiteSpace(image?.UploadedBy) || image!.UploadedBy.Equals("Anonymous", StringComparison.OrdinalIgnoreCase) ? "A guest" : image!.UploadedBy)</span>
+                                        @if (image?.UploadDate != null)
+                                        {
+                                            <time class="wedding-caption-time" datetime="@image.UploadDate.Value.UtcDateTime.ToString("o")"></time>
+                                        }
+                                    </div>
+                                }
                             </div>
                         }
                     </div>

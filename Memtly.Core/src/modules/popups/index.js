@@ -81,7 +81,7 @@ export function displayPopup(options, callbackFn) {
 
     $('.popup-modal').remove();
     $('.popup-modal-button').off('click');
-    $('body').append(`<div class="modal popup-modal pt-lg-4" tabindex="-1" role="dialog">
+    $('body').append(`<div class="modal popup-modal pt-lg-4 ${options?.Class ?? ''}" tabindex="-1" role="dialog">
         <div class="modal-dialog" role="document">
             <div class="modal-content">
                 <div class="modal-header">

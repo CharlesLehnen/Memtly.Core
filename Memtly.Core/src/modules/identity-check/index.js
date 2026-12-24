@@ -8,7 +8,8 @@ function init() {
     if (!path.startsWith('/account/login')) {
         const pageLoadEnabled = $('body').data('identity-check');
         if (pageLoadEnabled) {
-            displayIdentityCheck(false);
+            // Wedding: a name is always required, so no "stay anonymous" button.
+            displayIdentityCheck(true);
         }
     }
 }
@@ -39,7 +40,7 @@ export function displayIdentityCheck(required, callbackFn) {
 
 export function displayIdentityCheckPopup(name, email, nameRequired, emailRequired, callbackFn) {
     let buttons = [{
-        Text: localization.translate('Identity_Check_Tell_Us'),
+        Text: 'Continue',
         Class: 'btn-primary-2',
         Callback: function () {
             name = $('#popup-modal-field-identity-name').val().trim();
@@ -138,10 +139,10 @@ export function displayIdentityCheckPopup(name, email, nameRequired, emailRequir
 
     let identityCheckFields = [{
         Id: 'identity-name',
-        Name: localization.translate('Identity_Check_Name'),
+        Name: 'What\'s your first name?',
         Value: name,
-        Hint: localization.translate('Identity_Check_Name_Hint'),
-        Placeholder: localization.translate('Identity_Check_Name_Placeholder')
+        Hint: 'So everyone knows who shared each photo.',
+        Placeholder: 'Your name'
     }];
 
     if (emailRequired) {
@@ -155,7 +156,14 @@ export function displayIdentityCheckPopup(name, email, nameRequired, emailRequir
     }
 
     displayPopup({
-        Title: localization.translate('Identity_Check'),
+        Title: '',
+        Class: 'wedding-welcome',
+        CustomHtml: `<div class="wedding-welcome-intro">
+            <img class="wedding-monogram" src="/_content/Memtly.Core/images/wedding-monogram.png" alt="" />
+            <p class="wedding-date">December 31, 2026</p>
+            <h1 class="wedding-names">Jilla &amp;<br />Charlie</h1>
+            <p class="wedding-lede">Share your photos and videos from our wedding, and see everyone else's.</p>
+        </div>`,
         Fields: identityCheckFields,
         Buttons: buttons
     });

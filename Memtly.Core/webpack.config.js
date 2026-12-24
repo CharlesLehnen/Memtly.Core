@@ -17,6 +17,8 @@ module.exports = (env, argv) => {
     return {
         entry: {
             main: path.resolve(__dirname, 'src/main.js'),
+            // Wedding look; loaded after the theme in _Layout.cshtml
+            wedding: path.resolve(__dirname, 'src/css/wedding.css'),
             ...themeEntries
         },
         resolve: {
