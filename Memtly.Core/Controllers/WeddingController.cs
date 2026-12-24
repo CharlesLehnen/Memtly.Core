@@ -69,6 +69,16 @@ namespace Memtly.Core.Controllers
             return i > 0 ? username.Substring(0, i) : username;
         }
 
+        private static readonly string[] CoupleNames = { "charles", "charlie", "jilla", "jilly" };
+        private static readonly string[] CoupleSurnames = { "lehnen", "nadimi" };
+
+        /// <summary>"Charlie", "Jilla Nadimi", "charles lehnen"... but not "Charlie Smith" or "Charlie B".</summary>
+        public static bool IsReservedName(string name)
+        {
+            var words = System.Text.RegularExpressions.Regex.Split(name.ToLowerInvariant(), @"[^\p{L}]+").Where(w => w.Length > 0).ToArray();
+            return words.Length > 0 && CoupleNames.Contains(words[0]) && words.Skip(1).All(w => CoupleSurnames.Contains(w));
+        }
+
         public static bool IsGuestUsername(string? username)
         {
             return !string.IsNullOrWhiteSpace(username) && username.Contains(GuestMarker, StringComparison.Ordinal);
@@ -88,6 +98,14 @@ namespace Memtly.Core.Controllers
                 }
 
                 name = HtmlSanitizer.Sanitize(name).Trim();
+
+                // Jilla and Charlie's own names are kept for them (they sign in as admin).
+                var isStaff = _identity.IsValid(User) && !IsGuestUsername(User.Identity?.Name);
+                if (!isStaff && IsReservedName(name))
+                {
+                    return Json(new { success = false, reserved = true, message = "That name is saved for the bride and groom. Please add your last name or a nickname." });
+                }
+
                 HttpContext.Session.SetString(SessionKey.Viewer.Identity, name);
                 HttpContext.Session.SetString(SessionKey.Viewer.EmailAddress, string.Empty);
 
@@ -214,6 +232,7 @@ namespace Memtly.Core.Controllers
                     likes = await _database.GetGalleryItemLikesCount(id),
                     liked = userId > 0 && await _database.CheckUserHasLikedGalleryItem(id, userId),
                     mine = userId > 0 && item.UserId == userId,
+                    canDelete = (userId > 0 && item.UserId == userId) || WeddingSchedule.IsStaff(User, _identity),
                     signedIn = userId > 0,
                     feedOpen,
                     comments
@@ -279,7 +298,7 @@ namespace Memtly.Core.Controllers
             return Json(new { success = false });
         }
 
-        /// <summary>Guests may delete what they uploaded themselves, nothing else.</summary>
+        /// <summary>Guests may delete what they uploaded themselves, nothing else; the admin may delete anything.</summary>
         [HttpPost]
         public async Task<IActionResult> DeleteMine(int id)
         {
@@ -292,7 +311,8 @@ namespace Memtly.Core.Controllers
 
                 var item = await _database.GetGalleryItem(id);
                 var userId = _identity.GetUserId(User);
-                if (item == null || item.UserId == null || item.UserId != userId)
+                var staff = WeddingSchedule.IsStaff(User, _identity);
+                if (item == null || (!staff && (item.UserId == null || item.UserId != userId)))
                 {
                     return Json(new { success = false, message = "You can only delete your own photos." });
                 }
@@ -318,14 +338,30 @@ namespace Memtly.Core.Controllers
             return Json(new { success = false });
         }
 
-        // ---------------------------------------------------------------- challenges
+        // ---------------------------------------------------------------- challenges and bingo
+
+        public const int ChallengeGoal = 10;     // challenges for the badge
+        private const int ChallengeExtra = 5;    // more handed out each time a set is finished
+
+        private class BingoCard
+        {
+            // 24 prompt ids; the free square sits in the middle of the 5 x 5 grid.
+            public List<string> Squares { get; set; } = new();
+            public List<string> Marked { get; set; } = new();
+            // prompt id -> who the guest found
+            public Dictionary<string, string> Who { get; set; } = new();
+        }
 
         private class ChallengeStore
         {
             // userId -> completed challenge ids
             public Dictionary<string, List<string>> Done { get; set; } = new();
-            // userId -> display name at the time of the last completion
+            // userId -> display name at the time of the last activity
             public Dictionary<string, string> Names { get; set; } = new();
+            // userId -> the guest's own challenges, in the order they were handed out
+            public Dictionary<string, List<string>> Assigned { get; set; } = new();
+            // userId -> bingo card
+            public Dictionary<string, BingoCard> Bingo { get; set; } = new();
         }
 
         private async Task<ChallengeStore> ReadStore()
@@ -345,24 +381,125 @@ namespace Memtly.Core.Controllers
             return new ChallengeStore();
         }
 
+        private async Task SaveStore(ChallengeStore store)
+        {
+            var tmp = ChallengesFile + ".tmp";
+            await System.IO.File.WriteAllTextAsync(tmp, JsonSerializer.Serialize(store));
+            System.IO.File.Move(tmp, ChallengesFile, true);
+        }
+
         private string CurrentGuestName()
         {
             var name = HttpContext.Session.GetString(SessionKey.Viewer.Identity);
             return !string.IsNullOrWhiteSpace(name) ? name : DisplayName(User.Identity?.Name);
         }
 
+        /// <summary>
+        /// Hands out the next random challenges, with at most 2 "find a guest who..." ones in a set of 10
+        /// (1 in a set of 5), so nobody gets a list made only of those.
+        /// </summary>
+        private static List<string> PickChallenges(int size, ICollection<string> exclude)
+        {
+            var maxPeople = Math.Max(1, size / 5);
+            var pool = WeddingChallenges.All.Where(c => !exclude.Contains(c.Id)).OrderBy(_ => RandomNumberGenerator.GetInt32(int.MaxValue)).ToList();
+            var picked = new List<string>();
+            var people = 0;
+            foreach (var c in pool)
+            {
+                if (picked.Count >= size) break;
+                if (c.People && people >= maxPeople) continue;
+                if (c.People) people++;
+                picked.Add(c.Id);
+            }
+
+            // Only "find a guest" ones left: use them rather than run dry.
+            foreach (var c in pool.Where(c => !picked.Contains(c.Id)))
+            {
+                if (picked.Count >= size) break;
+                picked.Add(c.Id);
+            }
+
+            return picked;
+        }
+
+        /// <summary>Makes sure the guest has a set, and a fresh one once every challenge in it is done.</summary>
+        private static bool EnsureAssigned(ChallengeStore store, string userId)
+        {
+            var done = store.Done.TryGetValue(userId, out var d) ? d : new List<string>();
+            if (!store.Assigned.TryGetValue(userId, out var assigned))
+            {
+                assigned = PickChallenges(ChallengeGoal, done);
+                store.Assigned[userId] = assigned;
+                return true;
+            }
+
+            if (assigned.All(done.Contains))
+            {
+                var more = PickChallenges(assigned.Count < ChallengeGoal ? ChallengeGoal - assigned.Count : ChallengeExtra, assigned.Union(done).ToList());
+                if (more.Count > 0)
+                {
+                    assigned.AddRange(more);
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private object ChallengeState(ChallengeStore store, string userId)
+        {
+            var done = store.Done.TryGetValue(userId, out var d) ? d : new List<string>();
+            var assigned = store.Assigned.TryGetValue(userId, out var a) ? a : new List<string>();
+
+            // Show the first 10 until the badge, then each later set of 5 on its own.
+            var start = assigned.Count <= ChallengeGoal ? 0 : ChallengeGoal + ((assigned.Count - ChallengeGoal - 1) / ChallengeExtra) * ChallengeExtra;
+            var items = assigned.Skip(start)
+                .Select(id => WeddingChallenges.All.FirstOrDefault(c => c.Id == id))
+                .Where(c => c != null)
+                .Select(c => new { id = c!.Id, emoji = c.Emoji, text = c.Text, done = done.Contains(c.Id) })
+                .ToList();
+
+            return new
+            {
+                success = true,
+                goal = ChallengeGoal,
+                count = done.Count,
+                badge = done.Count >= ChallengeGoal,
+                items,
+                finished = items.All(x => x.done)
+            };
+        }
+
         [HttpGet]
         public async Task<IActionResult> Challenges()
         {
-            var userId = _identity.IsValid(User) ? _identity.GetUserId(User).ToString() : string.Empty;
-            var store = await ReadStore();
-            var done = userId.Length > 0 && store.Done.TryGetValue(userId, out var list) ? list : new List<string>();
-
-            return Json(new
+            if (!_identity.IsValid(User))
             {
-                challenges = WeddingChallenges.All.Select(c => new { id = c.Id, emoji = c.Emoji, text = c.Text }),
-                done
-            });
+                return Json(new { success = false });
+            }
+
+            var userId = _identity.GetUserId(User).ToString();
+            await ChallengeLock.WaitAsync();
+            try
+            {
+                var store = await ReadStore();
+                if (EnsureAssigned(store, userId))
+                {
+                    await SaveStore(store);
+                }
+
+                return Json(ChallengeState(store, userId));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, $"Could not load challenges - {ex?.Message}");
+            }
+            finally
+            {
+                ChallengeLock.Release();
+            }
+
+            return Json(new { success = false });
         }
 
         [HttpPost]
@@ -385,22 +522,174 @@ namespace Memtly.Core.Controllers
                     store.Done[userId] = list;
                 }
 
+                var before = list.Count;
                 if (!list.Contains(id))
                 {
                     list.Add(id);
                 }
 
                 store.Names[userId] = CurrentGuestName();
+                EnsureAssigned(store, userId);
+                await SaveStore(store);
 
-                var tmp = ChallengesFile + ".tmp";
-                await System.IO.File.WriteAllTextAsync(tmp, JsonSerializer.Serialize(store));
-                System.IO.File.Move(tmp, ChallengesFile, true);
-
-                return Json(new { success = true, count = list.Count });
+                return Json(new
+                {
+                    success = true,
+                    count = list.Count,
+                    badgeEarned = before < ChallengeGoal && list.Count >= ChallengeGoal,
+                    state = ChallengeState(store, userId)
+                });
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, $"Could not save challenge '{id}' - {ex?.Message}");
+            }
+            finally
+            {
+                ChallengeLock.Release();
+            }
+
+            return Json(new { success = false });
+        }
+
+        // The 12 lines of a 5 x 5 card: rows, columns and both diagonals.
+        private static readonly int[][] BingoLines = Enumerable.Range(0, 5).Select(r => Enumerable.Range(0, 5).Select(c => r * 5 + c).ToArray())
+            .Concat(Enumerable.Range(0, 5).Select(c => Enumerable.Range(0, 5).Select(r => r * 5 + c).ToArray()))
+            .Append(new[] { 0, 6, 12, 18, 24 })
+            .Append(new[] { 4, 8, 12, 16, 20 })
+            .ToArray();
+
+        private static string BingoSquareAt(BingoCard card, int index)
+        {
+            return index == 12 ? "free" : card.Squares[index < 12 ? index : index - 1];
+        }
+
+        private static int BingoLineCount(BingoCard card)
+        {
+            return BingoLines.Count(line => line.All(i => i == 12 || card.Marked.Contains(BingoSquareAt(card, i))));
+        }
+
+        private static object BingoState(BingoCard card)
+        {
+            return new
+            {
+                success = true,
+                lines = BingoLineCount(card),
+                squares = Enumerable.Range(0, 25).Select(i =>
+                {
+                    var id = BingoSquareAt(card, i);
+                    if (id == "free")
+                    {
+                        return new { id, text = "Jilla & Charlie", marked = true, who = string.Empty, free = true };
+                    }
+
+                    var prompt = WeddingBingo.All.FirstOrDefault(p => p.Id == id);
+                    return new { id, text = prompt?.Text ?? string.Empty, marked = card.Marked.Contains(id), who = card.Who.TryGetValue(id, out var w) ? w : string.Empty, free = false };
+                })
+            };
+        }
+
+        private static BingoCard GetOrCreateCard(ChallengeStore store, string userId, out bool created)
+        {
+            created = false;
+            if (store.Bingo.TryGetValue(userId, out var card) && card.Squares.Count == 24 && card.Squares.All(id => WeddingBingo.All.Any(p => p.Id == id)))
+            {
+                return card;
+            }
+
+            card = new BingoCard()
+            {
+                Squares = WeddingBingo.All.OrderBy(_ => RandomNumberGenerator.GetInt32(int.MaxValue)).Take(24).Select(p => p.Id).ToList()
+            };
+            store.Bingo[userId] = card;
+            created = true;
+            return card;
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> Bingo()
+        {
+            if (!_identity.IsValid(User))
+            {
+                return Json(new { success = false });
+            }
+
+            var userId = _identity.GetUserId(User).ToString();
+            await ChallengeLock.WaitAsync();
+            try
+            {
+                var store = await ReadStore();
+                var card = GetOrCreateCard(store, userId, out var created);
+                if (created)
+                {
+                    await SaveStore(store);
+                }
+
+                return Json(BingoState(card));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, $"Could not load bingo - {ex?.Message}");
+            }
+            finally
+            {
+                ChallengeLock.Release();
+            }
+
+            return Json(new { success = false });
+        }
+
+        [HttpPost]
+        public async Task<IActionResult> MarkBingo(string id, bool marked, string? who)
+        {
+            if (!_identity.IsValid(User) || !WeddingBingo.All.Any(p => p.Id == id))
+            {
+                return Json(new { success = false });
+            }
+
+            who = (who ?? string.Empty).Trim();
+            if (who.Length > 40)
+            {
+                return Json(new { success = false, message = "Please use a shorter name." });
+            }
+
+            if (HtmlSanitizer.MayContainXss(who))
+            {
+                return Json(new { success = false, message = "Please type just their name." });
+            }
+
+            var userId = _identity.GetUserId(User).ToString();
+            await ChallengeLock.WaitAsync();
+            try
+            {
+                var store = await ReadStore();
+                var card = GetOrCreateCard(store, userId, out _);
+                if (!card.Squares.Contains(id))
+                {
+                    return Json(new { success = false });
+                }
+
+                var before = BingoLineCount(card);
+                card.Marked.Remove(id);
+                card.Who.Remove(id);
+                if (marked)
+                {
+                    card.Marked.Add(id);
+                    if (who.Length > 0)
+                    {
+                        card.Who[id] = HtmlSanitizer.Sanitize(who).Trim();
+                    }
+                }
+
+                store.Names[userId] = CurrentGuestName();
+                await SaveStore(store);
+
+                var after = BingoLineCount(card);
+                return Json(new { success = true, newBingo = after > before, state = BingoState(card) });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, $"Could not save bingo square '{id}' - {ex?.Message}");
             }
             finally
             {
@@ -415,14 +704,25 @@ namespace Memtly.Core.Controllers
         {
             var me = _identity.IsValid(User) ? _identity.GetUserId(User).ToString() : string.Empty;
             var store = await ReadStore();
+            string NameOf(string id) => store.Names.TryGetValue(id, out var n) ? n : "A guest";
 
             var challenges = store.Done
                 .Where(x => x.Value.Count > 0)
-                .Select(x => new { id = x.Key, name = store.Names.TryGetValue(x.Key, out var n) ? n : "A guest", count = x.Value.Count })
+                .Select(x => new { id = x.Key, name = NameOf(x.Key), count = x.Value.Count })
                 .OrderByDescending(x => x.count)
                 .ThenBy(x => x.name)
                 .Take(25)
-                .Select(x => new { x.name, x.count, me = x.id == me })
+                .Select(x => new { x.name, x.count, badge = x.count >= ChallengeGoal, me = x.id == me })
+                .ToList();
+
+            var bingo = store.Bingo
+                .Where(x => x.Value.Marked.Count > 0)
+                .Select(x => new { id = x.Key, name = NameOf(x.Key), lines = BingoLineCount(x.Value), count = x.Value.Marked.Count })
+                .OrderByDescending(x => x.lines)
+                .ThenByDescending(x => x.count)
+                .ThenBy(x => x.name)
+                .Take(25)
+                .Select(x => new { x.name, x.lines, x.count, me = x.id == me })
                 .ToList();
 
             // Most photos and videos shared, counted per guest account (or per name for older uploads).
@@ -453,7 +753,7 @@ namespace Memtly.Core.Controllers
                 _logger.LogError(ex, $"Wedding photo leaderboard failed - {ex?.Message}");
             }
 
-            return Json(new { challenges, photos });
+            return Json(new { challenges, bingo, photos, goal = ChallengeGoal });
         }
     }
 
@@ -510,82 +810,166 @@ namespace Memtly.Core.Controllers
         }
     }
 
+    /// <summary>
+    /// Photo challenges: things people don't usually photograph at a wedding, so the album
+    /// isn't 200 copies of the cake cutting. People = "find a guest who..." (at most 2 per set of 10).
+    /// </summary>
     public static class WeddingChallenges
     {
-        public record Challenge(string Id, string Emoji, string Text);
+        public record Challenge(string Id, string Emoji, string Text, bool People = false);
 
         public static readonly IReadOnlyList<Challenge> All = new List<Challenge>
         {
-            new("kiss", "💋", "Jilla and Charlie kissing"),
-            new("siblings", "👯", "A photo of siblings together"),
-            new("dancing", "💃", "People tearing up the dance floor"),
-            new("green", "💚", "Someone wearing green"),
-            new("gold", "✨", "Something sparkly and gold"),
-            new("midnight", "🎆", "The midnight countdown"),
-            new("newyearkiss", "🥂", "A New Year's kiss (any couple!)"),
+            // Guests to find
+            new("europe", "✈️", "A guest who flew in from Europe", true),
+            new("southamerica", "🌎", "A guest who flew in from South America", true),
+            new("outofstate", "🚗", "A guest who travelled from out of state", true),
+            new("eastcoast", "🗽", "A guest who travelled from the East Coast", true),
+            new("westcoast", "🌊", "A guest who travelled from the West Coast", true),
+            new("south", "🍑", "A guest who travelled from the South", true),
+            new("southwest", "🌵", "A guest who travelled from the Southwest", true),
+            new("travel", "🧳", "The guest who travelled the farthest", true),
+            new("charliecollege", "🎓", "A guest who met Charlie in college", true),
+            new("charliehigh", "🏫", "A guest who met Charlie in high school", true),
+            new("charlieelementary", "🖍️", "A guest who met Charlie in elementary school", true),
+            new("charliegrad", "📚", "A guest who met Charlie in grad school", true),
+            new("jillacollege", "🎓", "A guest who met Jilla in college", true),
+            new("jillahigh", "🏫", "A guest who met Jilla in high school", true),
+            new("jillaelementary", "🖍️", "A guest who met Jilla in elementary school", true),
+            new("jillagrad", "📚", "A guest who met Jilla in grad school", true),
+
+            // People and moments
+            new("siblings", "👯", "Siblings together, being siblings"),
             new("generations", "👵", "The oldest and youngest guests together"),
             new("grandparents", "🕺", "A grandparent dancing"),
             new("happytears", "🥹", "Happy tears"),
             new("laugh", "😂", "Someone mid-laugh"),
             new("table", "📸", "A selfie with your whole table"),
             new("newfriend", "🤝", "You with someone you just met"),
-            new("couple", "💑", "A selfie with the bride and groom"),
-            new("toast", "🥂", "A toast, mid-speech"),
-            new("cake", "🎂", "The cake, before anyone cuts it"),
-            new("shoes", "👠", "Shoes kicked off on the dance floor"),
-            new("pomegranate", "🍎", "A pomegranate somewhere in the decor"),
+            new("selfiestranger", "🤳", "A selfie with three people you didn't know before tonight"),
             new("hands", "💍", "The hands of the longest-married couple here"),
             new("kids", "🧒", "Kids having the best time"),
-            new("dessert", "🍰", "Someone sneaking a second dessert"),
-            new("bestdressed", "🎩", "The best-dressed guest (your pick)"),
-            new("dancemove", "🪩", "The wildest dance move of the night"),
-            new("seat", "🪑", "The view from your seat"),
-            new("detail", "🌸", "A tiny detail you love"),
-            new("parents", "❤️", "The parents of the couple"),
-            new("bar", "🍸", "Cheers at the bar"),
+            new("sleepy", "😴", "The first guest to look sleepy"),
+            new("hug", "🫂", "The longest hug of the night"),
+            new("storyteller", "🗣️", "Someone in the middle of telling a story"),
+            new("teach", "👯‍♀️", "Someone teaching someone else a dance move"),
+            new("glance", "👀", "Jilla and Charlie looking at each other when they think nobody's watching"),
+            new("phonecall", "📱", "Someone on a video call with a person who couldn't make it"),
+            new("tie", "👔", "Someone fixing someone else's tie or hair"),
+            new("staff", "🧑‍🍳", "The people working hard behind the scenes"),
+            new("bartender", "🧊", "Your bartender making your drink"),
             new("photographer", "📷", "The photographer, caught in the act"),
-            new("travel", "✈️", "The guest who travelled the farthest"),
+            new("dj", "🎧", "The DJ in their element"),
+            new("veteran", "🎖️", "The guest who has been to the most weddings"),
+            new("bestdressed", "🎩", "The best-dressed guest (your pick)"),
+            new("cousins", "👨‍👩‍👧‍👦", "All the cousins in one photo"),
+            new("highfive", "🙌", "Two people high-fiving"),
+            new("singalong", "🎤", "A group singing along"),
+            new("airguitar", "🎸", "Someone playing air guitar"),
+            new("conga", "🚃", "A conga line (start one!)"),
+            new("jump", "🦘", "Your table, all jumping at once"),
+            new("heart", "🫶", "Hands making a heart"),
+            new("goofy", "🤪", "Your goofiest face with someone"),
             new("recreate", "🖼️", "Recreate an old photo with someone"),
-            new("firstdance", "🎶", "The first dance"),
-            new("ring", "💍", "The rings up close"),
-            new("dress", "👗", "The bride's dress in all its glory"),
-            new("groomlaugh", "😄", "Charlie laughing"),
-            new("bridelaugh", "😆", "Jilla laughing"),
+            new("resolution", "📝", "A guest showing their New Year's resolution"),
+            new("candid", "🕵️", "A candid moment nobody noticed you catching"),
+            new("lastone", "🍽️", "The last person still eating"),
+
+            // Small things
+            new("shoes", "👠", "Shoes kicked off under a table"),
+            new("feet", "🦶", "The dance floor, feet only"),
+            new("socks", "🧦", "The boldest socks in the room"),
+            new("outfitdetail", "💎", "The best tie, bow tie or accessory"),
+            new("hairdo", "💇", "The best hairdo of the night"),
+            new("pomegranate", "🍎", "A pomegranate somewhere in the decor"),
+            new("placecard", "🏷️", "Your place card"),
+            new("centerpiece", "🌸", "Your table's centrepiece, from below"),
+            new("detail", "🔎", "A tiny detail you love"),
+            new("menu", "🥗", "Your dinner, before the first bite"),
+            new("dessert", "🍰", "A half-eaten dessert"),
+            new("drinks", "🍹", "The most colourful drink in the room"),
+            new("cheersbelow", "🥂", "A cheers, shot from below the glasses"),
+            new("lipstick", "💄", "A lipstick mark on a glass"),
+            new("program", "📜", "Someone reading the program"),
+            new("coats", "🧥", "The coat rack, piling up"),
             new("hat", "🎉", "Someone in a party hat"),
             new("noisemaker", "📯", "A noisemaker mid-blow"),
             new("confetti", "🎊", "Confetti in the air"),
-            new("sparkler", "🎇", "Something glowing in the dark"),
             new("countdownclock", "⏰", "A clock at 11:59"),
-            new("resolution", "📝", "A guest holding up their New Year's resolution"),
-            new("snow", "❄️", "Snow, frost or anything wintry"),
+
+            // The place
             new("depot", "🚂", "A detail of The Depot's old train-station building"),
-            new("menu", "🍽️", "Your dinner, before the first bite"),
-            new("chef", "👨‍🍳", "Someone who made tonight delicious"),
-            new("bartender", "🧊", "Your bartender making your drink"),
-            new("cousins", "👨‍👩‍👧‍👦", "All the cousins in one photo"),
-            new("bridalparty", "💐", "The wedding party being silly"),
-            new("bouquet", "💐", "The bouquet"),
-            new("placecard", "🏷️", "Your place card"),
-            new("highfive", "🙌", "Two people high-fiving"),
-            new("dip", "🕺", "A dance-floor dip"),
-            new("conga", "🚃", "A conga line (start one!)"),
-            new("airguitar", "🎸", "Someone playing air guitar"),
-            new("singalong", "🎤", "A group singing along"),
-            new("sleepy", "😴", "The first guest to look sleepy"),
-            new("selfiestranger", "🤳", "A selfie with three people you didn't know before tonight"),
-            new("jump", "🦘", "Your table, all jumping at once"),
-            new("heart", "🫶", "Hands making a heart"),
-            new("candid", "🕵️", "A candid moment nobody noticed you catching"),
-            new("outfitdetail", "👔", "The best tie, bow tie or accessory"),
-            new("drinks", "🍹", "The most colourful drink in the room"),
-            new("babyphoto", "👶", "The youngest guest"),
-            new("veteran", "🎖️", "The guest who has been to the most weddings"),
+            new("ceiling", "⬆️", "The ceiling above the dance floor"),
+            new("emptyfloor", "🪩", "The dance floor before anyone is dancing"),
+            new("corner", "🕯️", "The quietest corner of the party"),
+            new("seat", "🪑", "The view from your seat"),
             new("sunset", "🌇", "The view outside"),
+            new("snow", "❄️", "Snow, frost or anything wintry"),
+            new("throughglass", "🍾", "The party seen through a glass"),
+            new("reflection", "🪞", "A reflection: a mirror, a window or a spoon"),
+            new("shadows", "🌙", "A shadow or silhouette"),
             new("blur", "💫", "A motion-blur dance photo"),
-            new("mirror", "🪞", "A mirror selfie"),
-            new("shadows", "🌙", "A shadow or silhouette photo"),
-            new("goofy", "🤪", "Your goofiest face with someone"),
             new("love", "❤️", "Something that sums up Jilla and Charlie"),
+        };
+    }
+
+    /// <summary>Bingo squares: "Find someone who..." Short enough to fit a square on a phone.</summary>
+    public static class WeddingBingo
+    {
+        public record Prompt(string Id, string Text);
+
+        public static readonly IReadOnlyList<Prompt> All = new List<Prompt>
+        {
+            new("howmet", "knows how Jilla and Charlie met"),
+            new("charlie20", "has known Charlie 20+ years"),
+            new("jilla20", "has known Jilla 20+ years"),
+            new("charliestory", "has a funny story about Charlie"),
+            new("jillastory", "has a funny story about Jilla"),
+            new("firstmeet", "met the couple for the first time tonight"),
+            new("married25", "has been married 25+ years (ask their secret)"),
+            new("newlywed", "got married in the last two years"),
+            new("engaged", "is engaged"),
+            new("advice", "has great marriage advice"),
+            new("weddingparty", "has been in a wedding party"),
+            new("weddings5", "has been to 5+ weddings"),
+            new("rehearsal", "was at the rehearsal dinner"),
+            new("honeymoon", "knows where the honeymoon is"),
+            new("middlename", "knows Jilla's or Charlie's middle name"),
+            new("tradition", "has a wedding tradition from their family"),
+            new("flew", "flew here"),
+            new("miles1000", "travelled 1,000+ miles"),
+            new("firstmpls", "is in Minneapolis for the first time"),
+            new("mnnative", "is a Minnesota native"),
+            new("polarplunge", "has done a polar plunge"),
+            new("icefishing", "has been ice fishing"),
+            new("bornabroad", "was born outside the US"),
+            new("languages", "speaks 3+ languages"),
+            new("states3", "has lived in 3+ states"),
+            new("birthmonth", "shares your birthday month"),
+            new("initial", "has your first initial"),
+            new("twin", "has a twin"),
+            new("oldestsib", "is the oldest of 3+ siblings"),
+            new("pet", "has a pet (ask for a photo!)"),
+            new("instrument", "plays an instrument"),
+            new("talent", "has a hidden talent"),
+            new("worm", "can do the worm"),
+            new("cardtrick", "can do a card trick"),
+            new("lefty", "is left-handed"),
+            new("marathon", "has run a marathon"),
+            new("skydive", "has been skydiving"),
+            new("celebrity", "has met a celebrity"),
+            new("train", "has taken a long train trip"),
+            new("nye", "has a favourite New Year's Eve memory"),
+            new("resolution", "kept last year's resolution"),
+            new("sunrise", "has seen a New Year's Day sunrise"),
+            new("book", "can recommend a great book"),
+            new("restaurant", "knows a great Minneapolis restaurant"),
+            new("farm", "grew up on a farm"),
+            new("samejob", "works in your field"),
+            new("movie", "loves the same movie as you"),
+            new("cook", "is the best cook in their family"),
+            new("dancer", "will be first on the dance floor"),
+            new("borrowed", "is wearing something borrowed"),
         };
     }
 }

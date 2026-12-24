@@ -1,14 +1,14 @@
 // Wedding guest experience: home screen, name prompt, Instagram-style feed and post view,
-// save-to-phone, and photo challenges with a leaderboard.
+// save-to-phone, photo challenges, bingo and the leaderboards.
 // Server side: Controllers/WeddingController.cs. Styles: src/css/wedding.css.
 
 const W = {
     name: '',
     signedIn: false,
     pendingChallenge: null,   // challenge id waiting for its upload to finish
-    challenges: [],
-    done: [],
-    current: null,
+    ch: null,                 // the guest's challenge set, from /Wedding/Challenges
+    chIndex: -1,
+    bingo: null,
     feedOpen: true,           // false until 7 AM Central on Jan 1: guests see only their own photos
     saveCache: {}             // src -> File, so a second tap can share instantly
 };
@@ -133,6 +133,9 @@ function askName(action, syncAction) {
             W.name = '';
             askName(action, null);
             $('#w-name .w-name-error').text(typeof message === 'string' ? message : 'Please try again.').prop('hidden', false);
+            if (typeof message === 'string' && message.includes('bride and groom')) {
+                $('#w-name .w-name-error').after('<a class="w-name-admin" href="/Account/Login">Jilla or Charlie? Sign in here</a>');
+            }
         });
     };
 
@@ -147,6 +150,7 @@ function showView(view, { push = true } = {}) {
     const home = $('#wedding-home');
     $('#w-challenge').remove();
     if (view !== 'mine') $('#w-mine').remove();
+    if (view !== 'bingo') $('#w-bingo').remove();
     if (view === 'feed' && !W.feedOpen) view = 'home';
     if (view === 'home') {
         home.removeClass('hidden');
@@ -159,6 +163,9 @@ function showView(view, { push = true } = {}) {
     }
     if (view === 'mine') {
         openMine();
+    }
+    if (view === 'bingo') {
+        openBingo();
     }
     if (push) {
         const hash = view === 'home' ? '' : `#${view}`;
@@ -304,7 +311,7 @@ function openPost(id, focusComment) {
                 <div class="w-post-bar">
                     <button type="button" class="w-icon-btn w-post-close" aria-label="Back"><i class="fa-solid fa-chevron-left"></i></button>
                     <span class="w-post-bar-title">Photo</span>
-                    ${post.mine && social ? '<button type="button" class="w-icon-btn w-post-delete" aria-label="Delete my photo"><i class="fa-regular fa-trash-can"></i></button>' : '<span class="w-icon-btn"></span>'}
+                    ${post.canDelete && social ? '<button type="button" class="w-icon-btn w-post-delete" aria-label="Delete photo"><i class="fa-regular fa-trash-can"></i></button>' : '<span class="w-icon-btn"></span>'}
                 </div>
                 <div class="w-post-scroll">
                     <header class="w-post-head">
@@ -321,7 +328,7 @@ function openPost(id, focusComment) {
                     <div class="w-likes" data-count="${post.likes}">${post.likes === 1 ? '1 like' : `${post.likes} likes`}</div>
                     <div class="w-comments">${post.comments.map(commentHtml).join('') || '<p class="w-no-comments">No comments yet. Be the first!</p>'}</div>` : `<div class="w-private-actions">
                         <button type="button" class="w-btn w-btn-primary w-btn-big w-save" data-save="${esc(post.src)}"><i class="fa-solid fa-download"></i> Save to my phone</button>
-                        ${post.mine ? '<button type="button" class="w-btn w-btn-outline w-btn-big w-post-delete"><i class="fa-regular fa-trash-can"></i> Delete</button>' : ''}
+                        ${post.canDelete ? '<button type="button" class="w-btn w-btn-outline w-btn-big w-post-delete"><i class="fa-regular fa-trash-can"></i> Delete</button>' : ''}
                     </div>`}
                 </div>
                 ${social ? `<form class="w-composer" autocomplete="off">
@@ -435,35 +442,11 @@ function confirmDelete(id) {
 
 // ------------------------------------------------------------------ challenges
 
-// Random every time, skipping what the guest has done and what they saw recently.
-function recentChallenges() {
-    try { return JSON.parse(sessionStorage.getItem('wedding-recent') || '[]'); } catch { return []; }
-}
-
-function rememberChallenge(id) {
-    const recent = recentChallenges().filter(x => x !== id);
-    recent.push(id);
-    try { sessionStorage.setItem('wedding-recent', JSON.stringify(recent.slice(-25))); } catch { }
-}
-
-function nextChallenge() {
-    const open = W.challenges.filter(c => !W.done.includes(c.id));
-    if (open.length === 0) return null;
-    const recent = recentChallenges();
-    // Avoid repeats while there are enough fresh ones left.
-    const keep = Math.min(recent.length, open.length - 1);
-    const avoid = recent.slice(recent.length - keep);
-    const fresh = open.filter(c => !avoid.includes(c.id));
-    const pool = fresh.length > 0 ? fresh : open;
-    const next = pool[Math.floor(Math.random() * pool.length)];
-    rememberChallenge(next.id);
-    return next;
-}
-
+// Each guest has their own set of 10 (then 5 more at a time). Skipped ones stay in the set.
 function loadChallenges() {
     return $.ajax({ url: '/Wedding/Challenges', method: 'GET', cache: false }).then(res => {
-        W.challenges = res.challenges || [];
-        W.done = res.done || [];
+        if (!res || !res.success) return $.Deferred().reject();
+        W.ch = res;
     });
 }
 
@@ -478,46 +461,65 @@ function openChallenges() {
             <div class="w-challenge-body"><p class="w-challenge-loading">Loading…</p></div>
         </div>`, 'w-sheet-full w-sheet-challenge');
 
-    sheet.on('click', '.w-open-leaderboard', openLeaderboard);
-    loadChallenges().then(renderChallenge, () => {
+    sheet.on('click', '.w-open-leaderboard', () => openLeaderboard('challenges'));
+    loadChallenges().then(() => renderChallenge(), () => {
         sheet.find('.w-challenge-body').html('<p class="w-challenge-loading">Sorry, the challenges could not load. Please try again.</p>');
     });
 }
 
-function renderChallenge() {
+// The next challenge not yet done, going forward (step 1) or back (step -1) from position `from`.
+function stepChallenge(from, step) {
+    const items = (W.ch && W.ch.items) || [];
+    for (let k = 1; k <= items.length; k++) {
+        const i = ((from + step * k) % items.length + items.length) % items.length;
+        if (!items[i].done) return i;
+    }
+    return -1;
+}
+
+function renderChallenge(index) {
     const body = $('#w-challenge .w-challenge-body');
-    if (body.length === 0) return;
+    if (body.length === 0 || !W.ch) return;
 
-    const total = W.challenges.length;
-    const doneCount = W.done.length;
-    const next = nextChallenge();
-    W.current = next;
+    const ch = W.ch;
+    const items = ch.items || [];
+    let i = typeof index === 'number' && items[index] && !items[index].done ? index : stepChallenge(-1, 1);
+    W.chIndex = i;
 
-    const progress = `<div class="w-challenge-progress">
-        <div class="w-progress-bar"><span style="width:${total ? Math.round(doneCount * 100 / total) : 0}%"></span></div>
-        <p>${doneCount} of ${total} done</p>
-    </div>`;
+    const doneInSet = items.filter(x => x.done).length;
+    const header = ch.badge
+        ? `<p class="w-badge-line">🏅 Badge earned! ${ch.count} challenges done</p>`
+        : `<p class="w-challenge-count">${ch.count} of ${ch.goal} done</p>`;
+    const dots = `<div class="w-challenge-dots" role="list">${items.map((x, n) => `
+        <button type="button" role="listitem" class="w-dot${x.done ? ' done' : ''}${n === i ? ' current' : ''}" data-dot="${n}"
+            aria-label="Challenge ${n + 1}${x.done ? ', done' : ''}">${x.done ? '<i class="fa-solid fa-check"></i>' : n + 1}</button>`).join('')}</div>`;
+    const progress = `<div class="w-challenge-progress">${header}${dots}</div>`;
 
-    if (!next) {
+    if (i < 0) {
         body.html(`${progress}
             <div class="w-challenge-card">
                 <div class="w-challenge-emoji">🏆</div>
                 <h2 class="w-challenge-text">You did every challenge!</h2>
                 <p class="w-challenge-sub">Thank you for capturing so much of our day.</p>
             </div>
-            <button type="button" class="w-btn w-btn-gold w-btn-big w-open-leaderboard">See the leaderboard</button>`);
+            <button type="button" class="w-btn w-btn-outline w-btn-big w-open-leaderboard">See the leaderboard</button>`);
         return;
     }
 
+    const next = items[i];
+    const others = items.filter(x => !x.done).length > 1;
     body.html(`${progress}
         <div class="w-challenge-card">
-            <p class="w-challenge-kicker">Your challenge</p>
+            <p class="w-challenge-kicker">Challenge ${i + 1} of ${items.length}</p>
             <div class="w-challenge-emoji">${esc(next.emoji)}</div>
             <h2 class="w-challenge-text">${esc(next.text)}</h2>
         </div>
         <button type="button" class="w-btn w-btn-primary w-btn-big" data-challenge-mode="camera"><i class="fa-solid fa-camera"></i> Take this photo</button>
         <button type="button" class="w-btn w-btn-outline w-btn-big" data-challenge-mode="gallery"><i class="fa-solid fa-images"></i> I already took it</button>
-        <button type="button" class="w-btn w-btn-text w-challenge-skip">Skip this one <i class="fa-solid fa-chevron-right"></i></button>`);
+        ${others ? `<div class="w-challenge-nav">
+            <button type="button" class="w-btn w-btn-text w-challenge-back"><i class="fa-solid fa-chevron-left"></i> Back</button>
+            <button type="button" class="w-btn w-btn-text w-challenge-skip">Skip for now <i class="fa-solid fa-chevron-right"></i></button>
+        </div>` : ''}`);
 
     body.off('click.challenge')
         .on('click.challenge', '[data-challenge-mode]', (e) => {
@@ -530,32 +532,136 @@ function renderChallenge() {
                 }
             });
         })
-        .on('click.challenge', '.w-challenge-skip', () => {
-            renderChallenge();
+        .on('click.challenge', '.w-challenge-skip', () => renderChallenge(stepChallenge(i, 1)))
+        .on('click.challenge', '.w-challenge-back', () => renderChallenge(stepChallenge(i, -1)))
+        .on('click.challenge', '[data-dot]', (e) => {
+            const n = parseInt($(e.currentTarget).data('dot'), 10);
+            if (items[n] && !items[n].done) renderChallenge(n);
+            else toast('Done! Nice one.');
         });
 }
 
 function completeChallenge(id) {
     $.ajax({ url: '/Wedding/CompleteChallenge', method: 'POST', data: { id } }).done(res => {
         if (!res || !res.success) return;
-        if (!W.done.includes(id)) W.done.push(id);
+        const from = W.chIndex;
+        const sameSet = W.ch && res.state && res.state.items.length === W.ch.items.length && res.state.items[0].id === W.ch.items[0].id;
+        if (res.state) W.ch = res.state;
+        const nextIndex = sameSet ? stepChallenge(typeof from === 'number' ? from : -1, 1) : undefined;
+
+        const title = res.badgeEarned ? 'You earned your badge!' : 'Challenge complete!';
+        const text = res.badgeEarned
+            ? `You finished ${res.count} challenges. Keep going: there are more!`
+            : res.count < W.ch.goal
+                ? `${res.count} of ${W.ch.goal} done. ${W.ch.goal - res.count} more for your badge!`
+                : `You've done ${res.count} challenges.`;
         const sheet = openSheet('w-done', `
             <div class="w-sheet-card w-done-card">
-                <div class="w-challenge-emoji">🎉</div>
-                <h2>Challenge complete!</h2>
-                <p>You've done ${res.count} ${res.count === 1 ? 'challenge' : 'challenges'}.</p>
+                <div class="w-challenge-emoji">${res.badgeEarned ? '🏅' : '🎉'}</div>
+                <h2>${title}</h2>
+                <p>${text}</p>
                 <button type="button" class="w-btn w-btn-primary w-btn-big" data-next>Next challenge</button>
-                <button type="button" class="w-btn w-btn-gold w-btn-big" data-board>See the leaderboard</button>
+                <button type="button" class="w-btn w-btn-outline w-btn-big" data-board>See the leaderboard</button>
             </div>`, 'w-sheet-center');
         sheet.on('click', '[data-next]', () => {
             closeSheet('w-done');
-            if ($('#w-challenge').length === 0) showView('challenge'); else renderChallenge();
+            if ($('#w-challenge').length === 0) showView('challenge'); else renderChallenge(nextIndex);
         });
-        sheet.on('click', '[data-board]', () => { closeSheet('w-done'); openLeaderboard(); });
+        sheet.on('click', '[data-board]', () => { closeSheet('w-done'); openLeaderboard('challenges'); });
     });
 }
 
-function openLeaderboard() {
+// ------------------------------------------------------------------ bingo
+
+function openBingo() {
+    const sheet = openSheet('w-bingo', `
+        <div class="w-challenge-view">
+            <div class="w-post-bar">
+                <button type="button" class="w-icon-btn" data-wedding-action="home" aria-label="Home"><i class="fa-solid fa-house"></i></button>
+                <span class="w-post-bar-title">Wedding bingo</span>
+                <button type="button" class="w-icon-btn w-open-leaderboard" aria-label="Leaderboard"><i class="fa-solid fa-ranking-star"></i></button>
+            </div>
+            <div class="w-bingo-body"><p class="w-challenge-loading">Loading…</p></div>
+        </div>`, 'w-sheet-full w-sheet-challenge');
+
+    sheet.on('click', '.w-open-leaderboard', () => openLeaderboard('bingo'));
+    sheet.on('click', '[data-square]', (e) => openSquare(parseInt($(e.currentTarget).data('square'), 10)));
+    $.ajax({ url: '/Wedding/Bingo', method: 'GET', cache: false }).done(res => {
+        if (!res || !res.success) return bingoError();
+        W.bingo = res;
+        renderBingo();
+    }).fail(bingoError);
+}
+
+function bingoError() {
+    $('#w-bingo .w-bingo-body').html('<p class="w-challenge-loading">Sorry, your bingo card could not load. Please try again.</p>');
+}
+
+function renderBingo() {
+    const body = $('#w-bingo .w-bingo-body');
+    if (body.length === 0 || !W.bingo) return;
+    const b = W.bingo;
+    const marked = b.squares.filter(s => s.marked && !s.free).length;
+    body.html(`
+        <p class="w-bingo-intro">Find someone who…</p>
+        <div class="w-bingo-grid">${b.squares.map((s, n) => `
+            <button type="button" class="w-bingo-sq${s.marked ? ' marked' : ''}${s.free ? ' free' : ''}" data-square="${n}">
+                ${s.free ? '<span class="w-bingo-free">❤️</span>' : ''}
+                <span class="w-bingo-text">${esc(s.text)}</span>
+                ${s.marked && !s.free ? `<span class="w-bingo-who">${s.who ? esc(s.who) : '<i class="fa-solid fa-check"></i>'}</span>` : ''}
+            </button>`).join('')}</div>
+        <p class="w-bingo-status">${b.lines > 0 ? `<strong>${b.lines} ${b.lines === 1 ? 'bingo' : 'bingos'}!</strong> · ` : ''}${marked} of 24 found</p>
+        <p class="w-bingo-help">Tap a square when you find someone. Five in a row, across, down or corner to corner, is BINGO!</p>`);
+}
+
+function openSquare(n) {
+    const s = W.bingo && W.bingo.squares[n];
+    if (!s || s.free) return;
+    const sheet = openSheet('w-square', `
+        <div class="w-sheet-card w-square-card">
+            <p class="w-challenge-kicker">Find someone who…</p>
+            <h2 class="w-square-text">${esc(s.text)}</h2>
+            <label for="w-square-who" class="w-square-label">Who was it? (optional)</label>
+            <input id="w-square-who" class="w-name-input" type="text" autocapitalize="words" maxlength="40" placeholder="Their name" value="${esc(s.who)}" />
+            <p class="w-name-error" hidden></p>
+            <button type="button" class="w-btn w-btn-primary w-btn-big" data-mark="1"><i class="fa-solid fa-check"></i> ${s.marked ? 'Save' : 'Found them!'}</button>
+            ${s.marked ? '<button type="button" class="w-btn w-btn-outline w-btn-big" data-mark="0">Unmark this square</button>' : ''}
+            <button type="button" class="w-btn w-btn-text" data-close>Not yet</button>
+        </div>`, 'w-sheet-center');
+
+    sheet.on('click', '[data-close]', () => closeSheet('w-square'));
+    sheet.on('click', (e) => { if (e.target === sheet[0]) closeSheet('w-square'); });
+    sheet.on('click', '[data-mark]', (e) => {
+        const mark = $(e.currentTarget).data('mark') === 1;
+        const who = String(sheet.find('input').val() || '').trim();
+        $.ajax({ url: '/Wedding/MarkBingo', method: 'POST', data: { id: s.id, marked: mark, who } }).done(res => {
+            if (!res || !res.success) {
+                sheet.find('.w-name-error').text(res && res.message ? res.message : 'Please try again.').prop('hidden', false);
+                return;
+            }
+            closeSheet('w-square');
+            W.bingo = res.state;
+            renderBingo();
+            if (res.newBingo) {
+                const done = openSheet('w-done', `
+                    <div class="w-sheet-card w-done-card">
+                        <div class="w-challenge-emoji">🎉</div>
+                        <h2>BINGO!</h2>
+                        <p>You've got ${res.state.lines} ${res.state.lines === 1 ? 'bingo' : 'bingos'}. Keep going for more!</p>
+                        <button type="button" class="w-btn w-btn-primary w-btn-big" data-close>Keep playing</button>
+                        <button type="button" class="w-btn w-btn-outline w-btn-big" data-board>See the leaderboard</button>
+                    </div>`, 'w-sheet-center');
+                done.on('click', '[data-close]', () => closeSheet('w-done'));
+                done.on('click', '[data-board]', () => { closeSheet('w-done'); openLeaderboard('bingo'); });
+            }
+        }).fail(() => sheet.find('.w-name-error').text('Please try again.').prop('hidden', false));
+    });
+}
+
+// ------------------------------------------------------------------ leaderboard
+
+function openLeaderboard(tab = 'challenges') {
+    const tabs = [['challenges', 'Challenges'], ['bingo', 'Bingo'], ['photos', 'Photos']];
     const sheet = openSheet('w-board', `
         <div class="w-challenge-view">
             <div class="w-post-bar">
@@ -563,27 +669,58 @@ function openLeaderboard() {
                 <span class="w-post-bar-title">Leaderboard</span>
                 <span class="w-icon-btn"></span>
             </div>
+            <div class="w-tabs" role="tablist">${tabs.map(([id, label]) => `
+                <button type="button" role="tab" class="w-tab" data-tab="${id}">${label}</button>`).join('')}</div>
             <div class="w-board-body"><p class="w-challenge-loading">Loading…</p></div>
         </div>`, 'w-sheet-full w-sheet-challenge');
 
+    let data = null;
+    const medals = ['🥇', '🥈', '🥉'];
+    const list = (rows, count, empty) => rows.length === 0
+        ? `<p class="w-board-empty">${empty}</p>`
+        : `<ol class="w-board">${rows.map((r, i) => `
+            <li class="${r.me ? 'me' : ''}">
+                <span class="w-board-rank">${medals[i] || i + 1}</span>
+                <span class="w-board-name">${esc(r.name)}${r.me ? ' (you)' : ''}${r.badge ? ' <span class="w-badge-pill">Badge</span>' : ''}</span>
+                <span class="w-board-count">${count(r)}</span>
+            </li>`).join('')}</ol>`;
+    const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+    const show = (id) => {
+        tab = id;
+        sheet.find('.w-tab').each(function () {
+            const on = this.dataset.tab === id;
+            this.classList.toggle('active', on);
+            this.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        if (!data) return;
+        const body = sheet.find('.w-board-body');
+        if (id === 'challenges') {
+            body.html(`<p class="w-board-intro">Finish ${data.goal || 10} photo challenges to earn your badge.</p>
+                ${list(data.challenges || [], r => plural(r.count, 'challenge', 'challenges'), 'Nobody has finished a challenge yet. Be the first!')}
+                <button type="button" class="w-btn w-btn-primary w-btn-big" data-go="challenge"><i class="fa-solid fa-trophy"></i> My challenges</button>`);
+        } else if (id === 'bingo') {
+            body.html(`<button type="button" class="w-btn w-btn-primary w-btn-big" data-go="bingo"><i class="fa-solid fa-table-cells"></i> My bingo card</button>
+                ${list(data.bingo || [], r => r.lines > 0 ? `${plural(r.lines, 'bingo', 'bingos')} · ${plural(r.count, 'square', 'squares')}` : plural(r.count, 'square', 'squares'), 'Nobody has started bingo yet. Be the first!')}`);
+        } else {
+            body.html(`<p class="w-board-intro">Every photo and video counts, challenges included.</p>
+                ${list(data.photos || [], r => plural(r.count, 'photo', 'photos'), 'No photos yet. Be the first!')}`);
+        }
+    };
+
     sheet.on('click', '.w-board-close', () => closeSheet('w-board'));
+    sheet.on('click', '.w-tab', (e) => show(e.currentTarget.dataset.tab));
+    sheet.on('click', '[data-go]', (e) => {
+        const go = e.currentTarget.dataset.go;
+        closeSheet('w-board');
+        withName(() => showView(go));
+    });
+    show(tab);
 
     $.ajax({ url: '/Wedding/Leaderboard', method: 'GET', cache: false }).done(res => {
-        const medals = ['🥇', '🥈', '🥉'];
-        const list = (rows, one, many, empty) => rows.length === 0
-            ? `<p class="w-board-empty">${empty}</p>`
-            : `<ol class="w-board">${rows.map((r, i) => `
-                <li class="${r.me ? 'me' : ''}">
-                    <span class="w-board-rank">${medals[i] || i + 1}</span>
-                    <span class="w-board-name">${esc(r.name)}${r.me ? ' (you)' : ''}</span>
-                    <span class="w-board-count">${r.count} ${r.count === 1 ? one : many}</span>
-                </li>`).join('')}</ol>`;
-        sheet.find('.w-board-body').html(`
-            <h3 class="w-board-title"><i class="fa-solid fa-trophy"></i> Challenges completed</h3>
-            ${list((res && res.challenges) || [], 'challenge', 'challenges', 'Nobody has finished a challenge yet. Be the first!')}
-            <h3 class="w-board-title"><i class="fa-solid fa-camera"></i> Most photos shared</h3>
-            ${list((res && res.photos) || [], 'photo', 'photos', 'No photos yet. Be the first!')}`);
-    });
+        data = res || {};
+        show(tab);
+    }).fail(() => sheet.find('.w-board-body').html('<p class="w-challenge-loading">Sorry, the leaderboard could not load. Please try again.</p>'));
 }
 
 // A small menu behind the home screen's corner icon.
@@ -593,6 +730,7 @@ function openMenu() {
             <button type="button" class="w-btn w-btn-primary w-btn-big" data-menu="camera"><i class="fa-solid fa-camera"></i> Take a photo</button>
             <button type="button" class="w-btn w-btn-primary w-btn-big" data-menu="upload"><i class="fa-solid fa-images"></i> Upload photos</button>
             <button type="button" class="w-btn w-btn-outline w-btn-big" data-menu="mine"><i class="fa-solid fa-image"></i> My photos</button>
+            <button type="button" class="w-btn w-btn-outline w-btn-big" data-menu="bingo"><i class="fa-solid fa-table-cells"></i> Wedding bingo</button>
             <button type="button" class="w-btn w-btn-outline w-btn-big" data-menu="board"><i class="fa-solid fa-ranking-star"></i> Leaderboard</button>
             <button type="button" class="w-btn w-btn-text" data-menu="close">Close</button>
         </div>`, 'w-sheet-end');
@@ -603,6 +741,7 @@ function openMenu() {
         if (choice === 'camera') startUpload('camera');
         if (choice === 'upload') startUpload('gallery');
         if (choice === 'mine') withName(() => showView('mine'));
+        if (choice === 'bingo') withName(() => showView('bingo'));
         if (choice === 'board') openLeaderboard();
     });
     sheet.on('click', (e) => { if (e.target === sheet[0]) closeSheet('w-menu'); });
@@ -675,6 +814,10 @@ function bind() {
             case 'leaderboard':
                 openLeaderboard();
                 break;
+            case 'bingo':
+                closeSheet('w-board');
+                withName(() => showView('bingo'));
+                break;
             case 'menu':
                 openMenu();
                 break;
@@ -746,6 +889,8 @@ function route(push) {
         showView('feed', { push });
     } else if (hash === 'mine' && hasAccount()) {
         showView('mine', { push });
+    } else if (hash === 'bingo' && hasAccount()) {
+        showView('bingo', { push });
     } else if (hash === 'challenge' && hasAccount()) {
         showView('challenge', { push });
     } else {

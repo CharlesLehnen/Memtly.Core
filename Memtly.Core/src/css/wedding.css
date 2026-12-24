@@ -871,6 +871,7 @@ body > footer {
 /* Challenges */
 .w-challenge-body,
 .w-board-body,
+.w-bingo-body,
 .w-mine-body {
     flex: 1;
     overflow-y: auto;
@@ -1133,4 +1134,203 @@ body > footer {
     background: transparent;
     color: var(--w-muted);
     font-size: 1.3rem;
+}
+
+/* Challenge set: count, numbered dots, back / skip */
+.w-challenge-progress p.w-challenge-count,
+.w-challenge-progress p.w-badge-line {
+    margin: 0 0 10px;
+    font-size: 1.15rem;
+    color: var(--w-ink);
+}
+
+.w-challenge-progress p.w-badge-line {
+    font-family: var(--w-display);
+    color: var(--w-gold-dark);
+}
+
+.w-challenge-dots {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 5px;
+}
+
+.w-dot {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 1.5px solid var(--w-rule);
+    background: var(--w-card);
+    color: var(--w-muted);
+    font-family: var(--w-body);
+    font-weight: 600;
+    font-size: 0.95rem;
+    font-variant-numeric: lining-nums;
+    padding: 0;
+}
+
+.w-dot.done {
+    background: var(--w-green);
+    border-color: var(--w-green);
+    color: #fff;
+}
+
+.w-dot.current {
+    border: 2.5px solid var(--w-gold);
+    color: var(--w-ink);
+}
+
+.w-challenge-nav {
+    display: flex;
+    justify-content: space-between;
+}
+
+.w-challenge-nav .w-btn {
+    width: auto;
+    flex: 1;
+}
+
+/* Leaderboard tabs */
+.w-tabs {
+    display: flex;
+    gap: 6px;
+    padding: 12px 18px 0;
+}
+
+.w-tab {
+    flex: 1;
+    min-height: 46px;
+    border-radius: 999px;
+    border: 1.5px solid var(--w-green);
+    background: transparent;
+    color: var(--w-green);
+    font-family: var(--w-display);
+    font-size: 1rem;
+}
+
+.w-tab.active {
+    background: var(--w-green);
+    color: #fff;
+}
+
+.w-board-intro {
+    margin: 0;
+    text-align: center;
+    color: var(--w-muted);
+}
+
+/* Bingo */
+.w-bingo-intro {
+    margin: 0;
+    text-align: center;
+    font-family: var(--w-display);
+    font-size: 1.3rem;
+}
+
+.w-bingo-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
+}
+
+.w-bingo-sq {
+    position: relative;
+    aspect-ratio: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 8px;
+    border: 1px solid rgba(176, 141, 87, 0.5);
+    background: var(--w-card);
+    color: var(--w-ink);
+    font-family: var(--w-body);
+    font-size: 0.72rem;
+    line-height: 1.12;
+    text-align: center;
+    overflow: hidden;
+    hyphens: auto;
+    overflow-wrap: anywhere;
+}
+
+.w-bingo-sq.marked {
+    background: var(--w-green);
+    border-color: var(--w-green);
+    color: #fff;
+}
+
+.w-bingo-sq.free {
+    background: var(--w-gold);
+    border-color: var(--w-gold);
+    font-family: var(--w-display);
+}
+
+.w-bingo-free {
+    font-size: 1rem;
+}
+
+.w-bingo-who {
+    font-weight: 600;
+    font-size: 0.68rem;
+    opacity: 0.9;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+}
+
+.w-bingo-status {
+    margin: 4px 0 0;
+    text-align: center;
+    font-size: 1.15rem;
+}
+
+.w-bingo-status strong {
+    font-family: var(--w-display);
+    color: var(--w-gold-dark);
+}
+
+.w-bingo-help {
+    margin: 0;
+    text-align: center;
+    color: var(--w-muted);
+}
+
+.w-square-card .w-square-text {
+    margin: 4px 0 14px;
+    font-size: 1.5rem;
+    line-height: 1.25;
+    text-align: center;
+}
+
+.w-square-label {
+    display: block;
+    margin: 0 0 6px;
+    color: var(--w-muted);
+}
+
+.w-square-card .w-btn + .w-btn {
+    margin-top: 8px;
+}
+
+.w-name-admin {
+    display: block;
+    margin: -4px 0 10px;
+    text-align: center;
+    color: var(--w-green);
+    text-decoration: underline;
+}
+
+.w-badge-pill {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 9px;
+    border-radius: 999px;
+    background: var(--w-gold);
+    color: #fff;
+    font-size: 0.8rem;
+    vertical-align: 2px;
 }
