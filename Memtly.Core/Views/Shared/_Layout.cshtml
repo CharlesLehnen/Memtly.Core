@@ -130,7 +130,7 @@
         <nav class="navbar navbar-expand-lg">
             <div class="container px-3 px-lg-5 @(viewMode == ViewMode.Presentation || viewMode == ViewMode.Slideshow ? "justify-content-center" : string.Empty)">
                 <a class="navbar-brand" href="@(await _settings.GetOrDefault(MemtlyConfiguration.Basic.HomeLink, true) ? "/" : "#")">
-                    <img class="navbar-logo" src="@logo" onerror="this.onerror=null;this.src='/_content/Memtly.Core/images/logo.png';" />
+                    <img class="navbar-logo" loading="lazy" src="@logo" onerror="this.onerror=null;this.src='/_content/Memtly.Core/images/logo.png';" />
                     <span class="navbar-title">@title</span>
                 </a>
                 
@@ -245,8 +245,8 @@
                         <a class="text-link" href="@_config.GetConfigValue(MemtlyStaticConfiguration.Links.GitHub)" title="Copyright Memtly" target="_blank"><i class="fa-brands fa-github"></i> v@(_settings.GetReleaseVersion(4)) &copy; Memtly @DateTime.UtcNow.Year</a>
                     </span>
                     <span class="float-end">
-                        <a class="text-link" href="@_config.GetConfigValue(MemtlyStaticConfiguration.Links.GitHubSponsors)" title="GitHub Sponsors" target="_blank"><img class="fa-sponsor-badge" src="/_content/Memtly.Core/images/github.png" /></a>
-                        <a class="text-link" href="@_config.GetConfigValue(MemtlyStaticConfiguration.Links.BuyMeACoffee)" title="BuyMeACoffee" target="_blank"><img class="fa-sponsor-badge" src="/_content/Memtly.Core/images/buymeacoffee.gif" /></a>
+                        <a class="text-link" href="@_config.GetConfigValue(MemtlyStaticConfiguration.Links.GitHubSponsors)" title="GitHub Sponsors" target="_blank"><img class="fa-sponsor-badge" loading="lazy" src="/_content/Memtly.Core/images/github.png" /></a>
+                        <a class="text-link" href="@_config.GetConfigValue(MemtlyStaticConfiguration.Links.BuyMeACoffee)" title="BuyMeACoffee" target="_blank"><img class="fa-sponsor-badge" loading="lazy" src="/_content/Memtly.Core/images/buymeacoffee.gif" /></a>
                     </span>
                 </p>
             </div>

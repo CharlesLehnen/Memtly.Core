@@ -150,6 +150,7 @@ function showView(view, { push = true } = {}) {
     if (view === 'feed' && !W.feedOpen) view = 'home';
     if (view === 'home') {
         home.removeClass('hidden');
+        home.scrollTop(0);
     } else {
         home.addClass('hidden');
     }
@@ -296,7 +297,7 @@ function openPost(id, focusComment) {
         const social = post.feedOpen !== false;
         const media = post.type === 'video'
             ? `<video src="${esc(post.src)}" poster="${esc(post.thumb)}" controls playsinline preload="metadata"></video>`
-            : `<img src="${esc(post.src)}" alt="Photo shared by ${esc(post.name)}" />`;
+            : `<img src="${esc(post.thumb)}" data-full="${esc(post.src)}" alt="Photo shared by ${esc(post.name)}" />`;
 
         const sheet = openSheet('w-post', `
             <div class="w-post-view" data-post-id="${post.id}">
@@ -328,6 +329,14 @@ function openPost(id, focusComment) {
                     <button type="submit" class="w-composer-post" disabled>Post</button>
                 </form>` : ''}
             </div>`, 'w-sheet-full');
+
+        // Show the small preview at once, then swap in the full photo when it has loaded.
+        const fullImg = sheet.find('.w-post-full img[data-full]');
+        if (fullImg.length) {
+            const loader = new Image();
+            loader.onload = () => fullImg.attr('src', loader.src);
+            loader.src = fullImg.attr('data-full');
+        }
 
         // Pinch-zoom-free double tap to like, like Instagram
         let lastTap = 0;

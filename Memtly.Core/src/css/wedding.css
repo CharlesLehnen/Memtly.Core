@@ -138,10 +138,23 @@ body > footer {
     overflow-y: auto;
     background: var(--w-cream);
     -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
 }
 
 .wedding-home.hidden {
     display: none;
+}
+
+/* The pomegranate border is pinned to the screen edges, so it never scrolls
+   or gets cut off when a phone's browser bars grow or shrink. */
+.wedding-home::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    border: 38px solid transparent;
+    border-image: /* webpackIgnore: true */ url('/_content/Memtly.Core/images/wedding-border.webp') 90 round;
 }
 
 .wedding-home-frame {
@@ -150,9 +163,7 @@ body > footer {
     flex-direction: column;
     justify-content: center;
     gap: 26px;
-    padding: 26px 18px calc(26px + var(--w-safe-bottom));
-    border: 38px solid transparent;
-    border-image: /* webpackIgnore: true */ url('/_content/Memtly.Core/images/wedding-border.webp') 90 round;
+    padding: 64px 56px calc(64px + var(--w-safe-bottom));
     max-width: 560px;
     margin: 0 auto;
 }
@@ -1102,9 +1113,9 @@ body > footer {
 /* Quiet menu icon in the home screen's corner (My photos lives here) */
 .wedding-menu-btn {
     position: absolute;
-    top: 44px;
-    right: 44px;
-    z-index: 2;
+    top: 42px;
+    right: 42px;
+    z-index: 3;
     width: 44px;
     height: 44px;
     border: 0;

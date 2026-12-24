@@ -42,6 +42,17 @@ namespace Memtly.Core.Extensions
             services.AddHostedService<CleanupService>();
 
             services.AddResponseCaching();
+
+            // Wedding: compress pages, scripts and styles (about 3 MB down to well under 1 MB).
+            services.AddResponseCompression(options =>
+            {
+                options.EnableForHttps = true;
+                options.Providers.Add<Microsoft.AspNetCore.ResponseCompression.BrotliCompressionProvider>();
+                options.Providers.Add<Microsoft.AspNetCore.ResponseCompression.GzipCompressionProvider>();
+                options.MimeTypes = Microsoft.AspNetCore.ResponseCompression.ResponseCompressionDefaults.MimeTypes.Concat(new[] { "image/svg+xml" });
+            });
+            services.Configure<Microsoft.AspNetCore.ResponseCompression.BrotliCompressionProviderOptions>(o => o.Level = System.IO.Compression.CompressionLevel.Optimal);
+            services.Configure<Microsoft.AspNetCore.ResponseCompression.GzipCompressionProviderOptions>(o => o.Level = System.IO.Compression.CompressionLevel.Fastest);
             services.AddRazorPages();
             services.AddControllersWithViews()
                 .AddRazorRuntimeCompilation()
@@ -127,16 +138,26 @@ namespace Memtly.Core.Extensions
             }
 
             app.UseCookiePolicy();
+            app.UseResponseCompression();
 
             foreach (var dirName in $"{Directories.Public.Uploads},{Directories.Public.CustomResources},{Directories.Public.Thumbnails},{Directories.Public.TempFiles}".Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
                 var dirPath = Path.Combine(Path.GetDirectoryName(Assembly.GetEntryAssembly()!.Location)!, dirName);
                 Directory.CreateDirectory(dirPath);
 
+                // Wedding: uploads and thumbnails have unique names and never change, so phones may keep them.
+                var cacheForever = !dirName.Equals(Directories.Public.TempFiles, StringComparison.OrdinalIgnoreCase);
                 app.UseStaticFiles(new StaticFileOptions
                 {
                     FileProvider = new PhysicalFileProvider(dirPath),
-                    RequestPath = $"/{dirName}"
+                    RequestPath = $"/{dirName}",
+                    OnPrepareResponse = ctx =>
+                    {
+                        if (cacheForever)
+                        {
+                            ctx.Context.Response.Headers.CacheControl = "public,max-age=31536000,immutable";
+                        }
+                    }
                 });
             }
 
@@ -194,7 +215,17 @@ namespace Memtly.Core.Extensions
                 catch { }
             }
 
-            app.UseStaticFiles();
+            // Wedding: cache the app's own files. Webpack bundles and fonts never change under the same
+            // name; other images are kept for a week.
+            app.UseStaticFiles(new StaticFileOptions
+            {
+                OnPrepareResponse = ctx =>
+                {
+                    var path = ctx.Context.Request.Path.Value ?? string.Empty;
+                    var versioned = ctx.Context.Request.Query.ContainsKey("v") || path.Contains("/dist/", StringComparison.OrdinalIgnoreCase) || path.Contains("/fonts/", StringComparison.OrdinalIgnoreCase);
+                    ctx.Context.Response.Headers.CacheControl = versioned ? "public,max-age=31536000,immutable" : "public,max-age=604800";
+                }
+            });
             app.UseRouting();
             app.UseAuthentication();
             app.UseAuthorization();
