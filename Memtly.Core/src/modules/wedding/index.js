@@ -150,7 +150,7 @@ function showView(view, { push = true } = {}) {
     if (view === 'feed' && !W.feedOpen) view = 'home';
     if (view === 'home') {
         home.removeClass('hidden');
-        home.scrollTop(0);
+        home.find('.wedding-home-frame').scrollTop(0);
     } else {
         home.addClass('hidden');
     }

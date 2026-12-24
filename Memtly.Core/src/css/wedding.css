@@ -132,40 +132,44 @@ body > footer {
 
 /* ---------- Home screen ---------- */
 .wedding-home {
+    /* The pomegranate border sits on this fixed box, so it always frames the screen
+       and never scrolls; the content scrolls inside it if a phone is short. */
     position: fixed;
     inset: 0;
     z-index: 1500;
-    overflow-y: auto;
+    display: flex;
+    justify-content: center;
+    overflow: hidden;
+    box-sizing: border-box;
     background: var(--w-cream);
-    -webkit-overflow-scrolling: touch;
-    overscroll-behavior: contain;
+    border: 38px solid transparent;
+    border-image: /* webpackIgnore: true */ url('/_content/Memtly.Core/images/wedding-border.webp') 90 round;
 }
 
 .wedding-home.hidden {
     display: none;
 }
 
-/* The pomegranate border is pinned to the screen edges, so it never scrolls
-   or gets cut off when a phone's browser bars grow or shrink. */
-.wedding-home::before {
-    content: '';
-    position: fixed;
-    inset: 0;
-    z-index: 1;
-    pointer-events: none;
-    border: 38px solid transparent;
-    border-image: /* webpackIgnore: true */ url('/_content/Memtly.Core/images/wedding-border.webp') 90 round;
-}
-
 .wedding-home-frame {
-    min-height: 100%;
+    width: 100%;
+    max-width: 560px;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
-    justify-content: center;
     gap: 26px;
-    padding: 64px 56px calc(64px + var(--w-safe-bottom));
-    max-width: 560px;
-    margin: 0 auto;
+    padding: 26px 18px calc(26px + var(--w-safe-bottom));
+}
+
+/* Centred when there is room, scrollable from the top when there is not */
+.wedding-home-frame > :first-child {
+    margin-top: auto;
+}
+
+.wedding-home-frame > :last-child {
+    margin-bottom: auto;
 }
 
 .wedding-home-intro {
@@ -1119,8 +1123,8 @@ body > footer {
 /* Quiet menu icon in the home screen's corner (My photos lives here) */
 .wedding-menu-btn {
     position: absolute;
-    top: 42px;
-    right: 42px;
+    top: 4px;
+    right: 4px;
     z-index: 3;
     width: 44px;
     height: 44px;
