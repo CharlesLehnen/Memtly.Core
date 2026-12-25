@@ -1234,6 +1234,64 @@ body > footer {
     gap: 4px;
 }
 
+.w-bingo-grid.w-bingo-3 {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+}
+
+.w-bingo-3 .w-bingo-sq {
+    padding: 8px;
+    border-radius: 14px;
+    font-size: 1.08rem;
+    hyphens: manual;
+    overflow-wrap: normal;
+}
+
+.w-bingo-3 .w-bingo-free {
+    font-size: 1.7rem;
+}
+
+.w-bingo-sq img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.w-bingo-sq.sending {
+    border-style: dashed;
+    color: var(--w-muted);
+}
+
+.w-bingo-check {
+    position: absolute;
+    right: 5%;
+    bottom: 5%;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--w-green);
+    color: #fff;
+    font-size: 11px;
+}
+
+.w-bingo-3 .w-bingo-check {
+    width: 30px;
+    height: 30px;
+    font-size: 16px;
+}
+
+.w-square-photo {
+    display: block;
+    max-width: 100%;
+    max-height: 34vh;
+    margin: 0 auto 14px;
+    border-radius: 12px;
+}
+
 .w-bingo-sq {
     position: relative;
     aspect-ratio: 1;
@@ -1272,16 +1330,6 @@ body > footer {
     font-size: 1rem;
 }
 
-.w-bingo-who {
-    font-weight: 600;
-    font-size: 0.68rem;
-    opacity: 0.9;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 100%;
-}
-
 .w-bingo-status {
     margin: 4px 0 0;
     text-align: center;
@@ -1304,12 +1352,6 @@ body > footer {
     font-size: 1.5rem;
     line-height: 1.25;
     text-align: center;
-}
-
-.w-square-label {
-    display: block;
-    margin: 0 0 6px;
-    color: var(--w-muted);
 }
 
 .w-square-card .w-btn + .w-btn {

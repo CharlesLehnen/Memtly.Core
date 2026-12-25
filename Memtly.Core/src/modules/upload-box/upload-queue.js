@@ -159,7 +159,12 @@ function pump() {
 function finishBatch(batch) {
     const count = batch.uploaded;
     batch.uploaded = 0;
-    batch.onFinished({ count, duplicates: batch.jobs.filter(j => j.state === 'duplicate').length });
+    const first = batch.jobs.find(j => j.state === 'done') || batch.jobs.find(j => j.state === 'duplicate');
+    batch.onFinished({
+        count,
+        duplicates: batch.jobs.filter(j => j.state === 'duplicate').length,
+        checksum: first ? first.checksum : null
+    });
 }
 
 function finishRun() {

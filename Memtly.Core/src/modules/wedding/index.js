@@ -5,10 +5,11 @@
 const W = {
     name: '',
     signedIn: false,
-    pendingChallenge: null,   // challenge id waiting for its upload to finish
+    pendingChallenge: null,   // challenge id, or { bingo: square id }, for the photo about to be picked
     ch: null,                 // the guest's challenge set, from /Wedding/Challenges
     chIndex: -1,
-    bingo: null,
+    bingo: null,              // the guest's current bingo card, from /Wedding/Bingo
+    bingoSending: new Set(),  // squares whose photo is still uploading
     feedOpen: true,           // false until 7 AM Central on Jan 1: guests see only their own photos
     saveCache: {}             // src -> File, so a second tap can share instantly
 };
@@ -603,7 +604,7 @@ function openBingo() {
         <div class="w-challenge-view">
             <div class="w-post-bar">
                 <button type="button" class="w-icon-btn" data-wedding-action="home" aria-label="Home"><i class="fa-solid fa-house"></i></button>
-                <span class="w-post-bar-title">Wedding bingo</span>
+                <span class="w-post-bar-title">Photo bingo</span>
                 <button type="button" class="w-icon-btn w-open-leaderboard" aria-label="Leaderboard"><i class="fa-solid fa-ranking-star"></i></button>
             </div>
             <div class="w-bingo-body"><p class="w-challenge-loading">Loading…</p></div>
@@ -626,61 +627,86 @@ function renderBingo() {
     const body = $('#w-bingo .w-bingo-body');
     if (body.length === 0 || !W.bingo) return;
     const b = W.bingo;
-    const marked = b.squares.filter(s => s.marked && !s.free).length;
+    const inRow = b.size === 3 ? 'Three' : 'Five';
+    const square = (s, n) => {
+        const sending = W.bingoSending.has(s.id);
+        const inside = s.free
+            ? `<span class="w-bingo-free">❤️</span><span class="w-bingo-text">${esc(s.text)}</span>`
+            : sending
+                ? '<span class="w-bingo-text">Uploading…</span>'
+                : s.marked
+                    ? `<img src="${esc(s.thumb)}" alt="" onerror="this.remove()" /><i class="fa-solid fa-check w-bingo-check"></i>`
+                    : `<span class="w-bingo-text">${esc(s.text)}</span>`;
+        return `<button type="button" class="w-bingo-sq${s.marked ? ' marked' : ''}${s.free ? ' free' : ''}${sending ? ' sending' : ''}" data-square="${n}"
+            aria-label="${esc(s.text)}${s.marked && !s.free ? ', done' : ''}">${inside}</button>`;
+    };
     body.html(`
-        <p class="w-bingo-intro">Find someone who…</p>
-        <div class="w-bingo-grid">${b.squares.map((s, n) => `
-            <button type="button" class="w-bingo-sq${s.marked ? ' marked' : ''}${s.free ? ' free' : ''}" data-square="${n}">
-                ${s.free ? '<span class="w-bingo-free">❤️</span>' : ''}
-                <span class="w-bingo-text">${esc(s.text)}</span>
-                ${s.marked && !s.free ? `<span class="w-bingo-who">${s.who ? esc(s.who) : '<i class="fa-solid fa-check"></i>'}</span>` : ''}
-            </button>`).join('')}</div>
-        <p class="w-bingo-status">${b.lines > 0 ? `<strong>${b.lines} ${b.lines === 1 ? 'bingo' : 'bingos'}!</strong> · ` : ''}${marked} of 24 found</p>
-        <p class="w-bingo-help">Tap a square when you find someone. Five in a row, across, down or corner to corner, is BINGO!</p>`);
+        <p class="w-bingo-intro">Take a photo of…</p>
+        <div class="w-bingo-grid w-bingo-${b.size}">${b.squares.map(square).join('')}</div>
+        <p class="w-bingo-status">${b.lines > 0 ? `<strong>${b.lines} ${b.lines === 1 ? 'bingo' : 'bingos'}!</strong> · ` : ''}${b.count} of ${b.total} photos</p>
+        <p class="w-bingo-help">${b.finished
+            ? 'You filled every card. Amazing!'
+            : `Tap a square to take its photo. ${inRow} in a row is BINGO!${b.hasBigger ? ' Fill the whole card to unlock a bigger one.' : ''}`}</p>`);
 }
 
 function openSquare(n) {
     const s = W.bingo && W.bingo.squares[n];
-    if (!s || s.free) return;
+    if (!s || s.free || W.bingoSending.has(s.id)) return;
     const sheet = openSheet('w-square', `
         <div class="w-sheet-card w-square-card">
-            <p class="w-challenge-kicker">Find someone who…</p>
+            <p class="w-challenge-kicker">Take a photo of…</p>
             <h2 class="w-square-text">${esc(s.text)}</h2>
-            <label for="w-square-who" class="w-square-label">Who was it? (optional)</label>
-            <input id="w-square-who" class="w-name-input" type="text" autocapitalize="words" maxlength="40" placeholder="Their name" value="${esc(s.who)}" />
-            <p class="w-name-error" hidden></p>
-            <button type="button" class="w-btn w-btn-primary w-btn-big" data-mark="1"><i class="fa-solid fa-check"></i> ${s.marked ? 'Save' : 'Found them!'}</button>
-            ${s.marked ? '<button type="button" class="w-btn w-btn-outline w-btn-big" data-mark="0">Unmark this square</button>' : ''}
-            <button type="button" class="w-btn w-btn-text" data-close>Not yet</button>
+            ${s.marked ? `<img class="w-square-photo" src="${esc(s.thumb)}" alt="Your photo" onerror="this.remove()" />` : ''}
+            <button type="button" class="w-btn w-btn-primary w-btn-big" data-bingo-mode="camera"><i class="fa-solid fa-camera"></i> ${s.marked ? 'Take a new photo' : 'Take this photo'}</button>
+            <button type="button" class="w-btn w-btn-outline w-btn-big" data-bingo-mode="gallery"><i class="fa-solid fa-images"></i> ${s.marked ? 'Choose a different one' : 'I already took it'}</button>
+            <button type="button" class="w-btn w-btn-text" data-close>${s.marked ? 'Close' : 'Not yet'}</button>
         </div>`, 'w-sheet-center');
 
     sheet.on('click', '[data-close]', () => closeSheet('w-square'));
     sheet.on('click', (e) => { if (e.target === sheet[0]) closeSheet('w-square'); });
-    sheet.on('click', '[data-mark]', (e) => {
-        const mark = $(e.currentTarget).data('mark') === 1;
-        const who = String(sheet.find('input').val() || '').trim();
-        $.ajax({ url: '/Wedding/MarkBingo', method: 'POST', data: { id: s.id, marked: mark, who } }).done(res => {
-            if (!res || !res.success) {
-                sheet.find('.w-name-error').text(res && res.message ? res.message : 'Please try again.').prop('hidden', false);
-                return;
-            }
-            closeSheet('w-square');
-            W.bingo = res.state;
-            renderBingo();
-            if (res.newBingo) {
-                const done = openSheet('w-done', `
-                    <div class="w-sheet-card w-done-card">
-                        <div class="w-challenge-emoji">🎉</div>
-                        <h2>BINGO!</h2>
-                        <p>You've got ${res.state.lines} ${res.state.lines === 1 ? 'bingo' : 'bingos'}. Keep going for more!</p>
-                        <button type="button" class="w-btn w-btn-primary w-btn-big" data-close>Keep playing</button>
-                        <button type="button" class="w-btn w-btn-outline w-btn-big" data-board>See the leaderboard</button>
-                    </div>`, 'w-sheet-center');
-                done.on('click', '[data-close]', () => closeSheet('w-done'));
-                done.on('click', '[data-board]', () => { closeSheet('w-done'); openLeaderboard('bingo'); });
-            }
-        }).fail(() => sheet.find('.w-name-error').text('Please try again.').prop('hidden', false));
+    sheet.on('click', '[data-bingo-mode]', (e) => {
+        const mode = $(e.currentTarget).data('bingo-mode');
+        closeSheet('w-square');
+        W.pendingChallenge = { bingo: s.id };
+        openPicker(mode === 'camera' && /Android/i.test(navigator.userAgent) ? 'photo' : mode);
     });
+}
+
+// The square's photo has arrived on the server: fill the square with it.
+function completeBingo(id, checksum) {
+    const again = () => toast('Your photo is saved, but the square could not be filled. Please try again.');
+    $.ajax({ url: '/Wedding/CompleteBingo', method: 'POST', data: { id, checksum } }).done(res => {
+        if (!res || !res.success) {
+            if (res && res.message) toast(res.message); else again();
+            return;
+        }
+        W.bingo = res.state;
+        renderBingo();
+        if (!res.newBingo && !res.cardFilled) {
+            toast(`Got it! ${res.state.count} of ${res.state.total} photos.`);
+            return;
+        }
+        const title = res.cardFilled ? 'You filled your card!' : 'BINGO!';
+        const text = res.bigger
+            ? 'Ready for more? You unlocked a bigger card.'
+            : res.cardFilled
+                ? 'That was the big one. Amazing!'
+                : `That's ${res.lines} ${res.lines === 1 ? 'bingo' : 'bingos'}.${res.state.hasBigger ? ' Fill the whole card to unlock a bigger one.' : ' Keep going for more!'}`;
+        const done = openSheet('w-done', `
+            <div class="w-sheet-card w-done-card">
+                <div class="w-challenge-emoji">${res.cardFilled ? '🏆' : '🎉'}</div>
+                <h2>${title}</h2>
+                <p>${text}</p>
+                <button type="button" class="w-btn w-btn-primary w-btn-big" data-play>${res.bigger ? 'Play the bigger card' : res.cardFilled ? 'See my card' : 'Keep playing'}</button>
+                <button type="button" class="w-btn w-btn-outline w-btn-big" data-board>See the leaderboard</button>
+            </div>`, 'w-sheet-center');
+        done.on('click', '[data-play]', () => {
+            closeSheet('w-done');
+            if ($('#w-bingo').length === 0) showView('bingo');
+            else $('#w-bingo .w-bingo-body').scrollTop(0);
+        });
+        done.on('click', '[data-board]', () => { closeSheet('w-done'); openLeaderboard('bingo'); });
+    }).fail(again);
 }
 
 // ------------------------------------------------------------------ leaderboard
@@ -725,8 +751,9 @@ function openLeaderboard(tab = 'challenges') {
                 ${list(data.challenges || [], r => plural(r.count, 'challenge', 'challenges'), 'Nobody has finished a challenge yet. Be the first!')}
                 <button type="button" class="w-btn w-btn-primary w-btn-big" data-go="challenge"><i class="fa-solid fa-trophy"></i> My challenges</button>`);
         } else if (id === 'bingo') {
-            body.html(`<button type="button" class="w-btn w-btn-primary w-btn-big" data-go="bingo"><i class="fa-solid fa-table-cells"></i> My bingo card</button>
-                ${list(data.bingo || [], r => r.lines > 0 ? `${plural(r.lines, 'bingo', 'bingos')} · ${plural(r.count, 'square', 'squares')}` : plural(r.count, 'square', 'squares'), 'Nobody has started bingo yet. Be the first!')}`);
+            body.html(`<p class="w-board-intro">Every square on your card is a photo to take.</p>
+                <button type="button" class="w-btn w-btn-primary w-btn-big" data-go="bingo"><i class="fa-solid fa-table-cells"></i> My bingo card</button>
+                ${list(data.bingo || [], r => plural(r.count, 'photo', 'photos') + (r.lines > 0 ? ` · ${plural(r.lines, 'bingo', 'bingos')}` : ''), 'Nobody has started bingo yet. Be the first!')}`);
         } else {
             body.html(`<p class="w-board-intro">Every photo and video counts, challenges included.</p>
                 ${list(data.photos || [], r => plural(r.count, 'photo', 'photos'), 'No photos yet. Be the first!')}`);
@@ -755,7 +782,7 @@ function openMenu() {
             <button type="button" class="w-btn w-btn-primary w-btn-big" data-menu="camera"><i class="fa-solid fa-camera"></i> Take a photo</button>
             <button type="button" class="w-btn w-btn-primary w-btn-big" data-menu="upload"><i class="fa-solid fa-images"></i> Upload photos</button>
             <button type="button" class="w-btn w-btn-outline w-btn-big" data-menu="mine"><i class="fa-solid fa-image"></i> My photos</button>
-            <button type="button" class="w-btn w-btn-outline w-btn-big" data-menu="bingo"><i class="fa-solid fa-table-cells"></i> Wedding bingo</button>
+            <button type="button" class="w-btn w-btn-outline w-btn-big" data-menu="bingo"><i class="fa-solid fa-table-cells"></i> Photo bingo</button>
             <button type="button" class="w-btn w-btn-outline w-btn-big" data-menu="board"><i class="fa-solid fa-ranking-star"></i> Leaderboard</button>
             <button type="button" class="w-btn w-btn-text" data-menu="close">Close</button>
         </div>`, 'w-sheet-end');
@@ -876,7 +903,13 @@ function bind() {
     document.addEventListener('wedding:uploaded', (e) => {
         const count = e.detail && e.detail.count ? e.detail.count : 0;
         const duplicates = e.detail && e.detail.duplicates ? e.detail.duplicates : 0;
-        if (count > 0 && e.detail.challenge) {
+        const square = e.detail && e.detail.challenge && e.detail.challenge.bingo;
+        if (square) {
+            W.bingoSending.delete(square);
+            renderBingo();
+            // A photo the guest had already uploaded counts too, so duplicates are fine here.
+            if (e.detail.checksum) completeBingo(square, e.detail.checksum);
+        } else if (count > 0 && e.detail.challenge) {
             completeChallenge(e.detail.challenge);
         } else if (count === 0 && duplicates > 0) {
             toast(duplicates === 1 ? 'That photo was already uploaded.' : 'Those photos were already uploaded.');
@@ -946,6 +979,10 @@ function init() {
     window.weddingTakeChallenge = () => {
         const id = W.pendingChallenge;
         W.pendingChallenge = null;
+        if (id && id.bingo) {
+            W.bingoSending.add(id.bingo);
+            renderBingo();
+        }
         return id;
     };
     window.weddingChooseSource = chooseSource;

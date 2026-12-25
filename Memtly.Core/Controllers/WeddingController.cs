@@ -343,13 +343,20 @@ namespace Memtly.Core.Controllers
         public const int ChallengeGoal = 10;     // challenges for the badge
         private const int ChallengeExtra = 5;    // more handed out each time a set is finished
 
+        private class BingoPhoto
+        {
+            public int ItemId { get; set; }
+            public string Thumb { get; set; } = string.Empty;
+        }
+
+        /// <summary>Photo bingo: a square counts once the guest has uploaded a photo for it.</summary>
         private class BingoCard
         {
-            // 24 prompt ids; the free square sits in the middle of the 5 x 5 grid.
+            public int Size { get; set; }   // 3 = 3 x 3, 5 = 5 x 5
+            // Prompt ids, without the free square in the middle.
             public List<string> Squares { get; set; } = new();
-            public List<string> Marked { get; set; } = new();
-            // prompt id -> who the guest found
-            public Dictionary<string, string> Who { get; set; } = new();
+            // prompt id -> the photo taken for it
+            public Dictionary<string, BingoPhoto> Photos { get; set; } = new();
         }
 
         private class ChallengeStore
@@ -360,8 +367,8 @@ namespace Memtly.Core.Controllers
             public Dictionary<string, string> Names { get; set; } = new();
             // userId -> the guest's own challenges, in the order they were handed out
             public Dictionary<string, List<string>> Assigned { get; set; } = new();
-            // userId -> bingo card
-            public Dictionary<string, BingoCard> Bingo { get; set; } = new();
+            // userId -> the guest's bingo cards, small one first
+            public Dictionary<string, List<BingoCard>> PhotoBingo { get; set; } = new();
         }
 
         private async Task<ChallengeStore> ReadStore()
@@ -552,58 +559,85 @@ namespace Memtly.Core.Controllers
             return Json(new { success = false });
         }
 
-        // The 12 lines of a 5 x 5 card: rows, columns and both diagonals.
-        private static readonly int[][] BingoLines = Enumerable.Range(0, 5).Select(r => Enumerable.Range(0, 5).Select(c => r * 5 + c).ToArray())
-            .Concat(Enumerable.Range(0, 5).Select(c => Enumerable.Range(0, 5).Select(r => r * 5 + c).ToArray()))
-            .Append(new[] { 0, 6, 12, 18, 24 })
-            .Append(new[] { 4, 8, 12, 16, 20 })
-            .ToArray();
+        // Everyone starts with a 3 x 3 card; filling it unlocks the 5 x 5 one.
+        private static readonly int[] BingoSizes = { 3, 5 };
 
-        private static string BingoSquareAt(BingoCard card, int index)
+        private static bool IsBingoFull(BingoCard card)
         {
-            return index == 12 ? "free" : card.Squares[index < 12 ? index : index - 1];
+            return card.Squares.All(card.Photos.ContainsKey);
+        }
+
+        /// <summary>The prompt at a grid position, or null for the free square in the middle.</summary>
+        private static string? BingoSquareAt(BingoCard card, int index)
+        {
+            var free = card.Size * card.Size / 2;
+            return index == free ? null : card.Squares[index < free ? index : index - 1];
         }
 
         private static int BingoLineCount(BingoCard card)
         {
-            return BingoLines.Count(line => line.All(i => i == 12 || card.Marked.Contains(BingoSquareAt(card, i))));
+            var n = card.Size;
+            var range = Enumerable.Range(0, n).ToArray();
+            var lines = range.Select(r => range.Select(c => r * n + c))
+                .Concat(range.Select(c => range.Select(r => r * n + c)))
+                .Append(range.Select(i => i * (n + 1)))
+                .Append(range.Select(i => (i + 1) * (n - 1)));
+            return lines.Count(line => line.Select(i => BingoSquareAt(card, i)).All(id => id == null || card.Photos.ContainsKey(id)));
         }
 
-        private static object BingoState(BingoCard card)
+        /// <summary>The guest's cards, handing out the first one, or the bigger one once the last is full.</summary>
+        private static List<BingoCard> EnsureBingo(ChallengeStore store, string userId, out bool changed)
         {
+            changed = false;
+            if (!store.PhotoBingo.TryGetValue(userId, out var cards))
+            {
+                cards = new List<BingoCard>();
+                store.PhotoBingo[userId] = cards;
+            }
+
+            if (cards.Count < BingoSizes.Length && (cards.Count == 0 || IsBingoFull(cards[^1])))
+            {
+                var size = BingoSizes[cards.Count];
+                var used = cards.SelectMany(c => c.Squares).ToHashSet();
+                cards.Add(new BingoCard()
+                {
+                    Size = size,
+                    Squares = WeddingBingo.All.Where(p => !used.Contains(p.Id))
+                        .OrderBy(_ => RandomNumberGenerator.GetInt32(int.MaxValue))
+                        .Take(size * size - 1)
+                        .Select(p => p.Id)
+                        .ToList()
+                });
+                changed = true;
+            }
+
+            return cards;
+        }
+
+        private static object BingoState(List<BingoCard> cards)
+        {
+            var card = cards[^1];
             return new
             {
                 success = true,
+                size = card.Size,
                 lines = BingoLineCount(card),
-                squares = Enumerable.Range(0, 25).Select(i =>
+                count = card.Photos.Count,
+                total = card.Squares.Count,
+                hasBigger = cards.Count < BingoSizes.Length,
+                finished = cards.Count == BingoSizes.Length && IsBingoFull(card),
+                squares = Enumerable.Range(0, card.Size * card.Size).Select(i =>
                 {
                     var id = BingoSquareAt(card, i);
-                    if (id == "free")
+                    if (id == null)
                     {
-                        return new { id, text = "Jilla & Charlie", marked = true, who = string.Empty, free = true };
+                        return new { id = "free", text = "Jilla & Charlie", marked = true, thumb = string.Empty, free = true };
                     }
 
-                    var prompt = WeddingBingo.All.FirstOrDefault(p => p.Id == id);
-                    return new { id, text = prompt?.Text ?? string.Empty, marked = card.Marked.Contains(id), who = card.Who.TryGetValue(id, out var w) ? w : string.Empty, free = false };
+                    var photo = card.Photos.TryGetValue(id, out var x) ? x : null;
+                    return new { id, text = WeddingBingo.All.FirstOrDefault(p => p.Id == id)?.Text ?? string.Empty, marked = photo != null, thumb = photo?.Thumb ?? string.Empty, free = false };
                 })
             };
-        }
-
-        private static BingoCard GetOrCreateCard(ChallengeStore store, string userId, out bool created)
-        {
-            created = false;
-            if (store.Bingo.TryGetValue(userId, out var card) && card.Squares.Count == 24 && card.Squares.All(id => WeddingBingo.All.Any(p => p.Id == id)))
-            {
-                return card;
-            }
-
-            card = new BingoCard()
-            {
-                Squares = WeddingBingo.All.OrderBy(_ => RandomNumberGenerator.GetInt32(int.MaxValue)).Take(24).Select(p => p.Id).ToList()
-            };
-            store.Bingo[userId] = card;
-            created = true;
-            return card;
         }
 
         [HttpGet]
@@ -619,13 +653,13 @@ namespace Memtly.Core.Controllers
             try
             {
                 var store = await ReadStore();
-                var card = GetOrCreateCard(store, userId, out var created);
-                if (created)
+                var cards = EnsureBingo(store, userId, out var changed);
+                if (changed)
                 {
                     await SaveStore(store);
                 }
 
-                return Json(BingoState(card));
+                return Json(BingoState(cards));
             }
             catch (Exception ex)
             {
@@ -639,53 +673,62 @@ namespace Memtly.Core.Controllers
             return Json(new { success = false });
         }
 
+        /// <summary>
+        /// Fills a bingo square with a photo the guest has just uploaded, found by its checksum.
+        /// The photo must be the guest's own, and each square needs a different one.
+        /// </summary>
         [HttpPost]
-        public async Task<IActionResult> MarkBingo(string id, bool marked, string? who)
+        public async Task<IActionResult> CompleteBingo(string id, string checksum)
         {
-            if (!_identity.IsValid(User) || !WeddingBingo.All.Any(p => p.Id == id))
+            if (!_identity.IsValid(User) || string.IsNullOrWhiteSpace(checksum) || !WeddingBingo.All.Any(p => p.Id == id))
             {
                 return Json(new { success = false });
             }
 
-            who = (who ?? string.Empty).Trim();
-            if (who.Length > 40)
-            {
-                return Json(new { success = false, message = "Please use a shorter name." });
-            }
-
-            if (HtmlSanitizer.MayContainXss(who))
-            {
-                return Json(new { success = false, message = "Please type just their name." });
-            }
-
-            var userId = _identity.GetUserId(User).ToString();
+            var guestId = _identity.GetUserId(User);
+            var userId = guestId.ToString();
             await ChallengeLock.WaitAsync();
             try
             {
+                var item = (await _database.GetGalleryItems(new GalleryItemSearch()
+                {
+                    UserId = guestId,
+                    ItemState = new GalleryItemStateFilter() { Approved = ItemOwner.UserOnly, Pending = ItemOwner.UserOnly }
+                }))?.FirstOrDefault(x => x.UserId == guestId && string.Equals(x.Checksum, checksum, StringComparison.OrdinalIgnoreCase));
+                if (item == null)
+                {
+                    return Json(new { success = false, message = "Someone already shared that photo. Please use a different one." });
+                }
+
                 var store = await ReadStore();
-                var card = GetOrCreateCard(store, userId, out _);
-                if (!card.Squares.Contains(id))
+                var cards = EnsureBingo(store, userId, out _);
+                var card = cards.FirstOrDefault(c => c.Squares.Contains(id));
+                if (card == null)
                 {
                     return Json(new { success = false });
                 }
 
-                var before = BingoLineCount(card);
-                card.Marked.Remove(id);
-                card.Who.Remove(id);
-                if (marked)
+                if (cards.Any(c => c.Photos.Any(x => x.Value.ItemId == item.Id && x.Key != id)))
                 {
-                    card.Marked.Add(id);
-                    if (who.Length > 0)
-                    {
-                        card.Who[id] = HtmlSanitizer.Sanitize(who).Trim();
-                    }
+                    return Json(new { success = false, message = "That photo is already on your card. Each square needs its own photo." });
                 }
 
+                var gallery = await _database.GetGallery(item.GalleryId);
+                var linesBefore = BingoLineCount(card);
+                var fullBefore = IsBingoFull(card);
+                card.Photos[id] = new BingoPhoto()
+                {
+                    ItemId = item.Id,
+                    Thumb = $"/{Directories.Public.Thumbnails}/{gallery?.Identifier}/{Uri.EscapeDataString(Path.GetFileNameWithoutExtension(item.Title))}.webp"
+                };
+                var lines = BingoLineCount(card);
+                var cardFilled = !fullBefore && IsBingoFull(card);
+
+                EnsureBingo(store, userId, out var bigger);
                 store.Names[userId] = CurrentGuestName();
                 await SaveStore(store);
 
-                var after = BingoLineCount(card);
-                return Json(new { success = true, newBingo = after > before, state = BingoState(card) });
+                return Json(new { success = true, newBingo = lines > linesBefore, lines, cardFilled, bigger, state = BingoState(cards) });
             }
             catch (Exception ex)
             {
@@ -715,11 +758,11 @@ namespace Memtly.Core.Controllers
                 .Select(x => new { x.name, x.count, badge = x.count >= ChallengeGoal, me = x.id == me })
                 .ToList();
 
-            var bingo = store.Bingo
-                .Where(x => x.Value.Marked.Count > 0)
-                .Select(x => new { id = x.Key, name = NameOf(x.Key), lines = BingoLineCount(x.Value), count = x.Value.Marked.Count })
-                .OrderByDescending(x => x.lines)
-                .ThenByDescending(x => x.count)
+            var bingo = store.PhotoBingo
+                .Select(x => new { id = x.Key, name = NameOf(x.Key), lines = x.Value.Sum(BingoLineCount), count = x.Value.Sum(c => c.Photos.Count) })
+                .Where(x => x.count > 0)
+                .OrderByDescending(x => x.count)
+                .ThenByDescending(x => x.lines)
                 .ThenBy(x => x.name)
                 .Take(25)
                 .Select(x => new { x.name, x.lines, x.count, me = x.id == me })
@@ -913,63 +956,72 @@ namespace Memtly.Core.Controllers
         };
     }
 
-    /// <summary>Bingo squares: "Find someone who..." Short enough to fit a square on a phone.</summary>
+    /// <summary>
+    /// Photo bingo squares, read after "Take a photo of...". They get guests talking to each other
+    /// as well as taking pictures. Short enough to fit a square on a phone.
+    /// </summary>
     public static class WeddingBingo
     {
         public record Prompt(string Id, string Text);
 
         public static readonly IReadOnlyList<Prompt> All = new List<Prompt>
         {
-            new("howmet", "knows how Jilla and Charlie met"),
-            new("charlie20", "has known Charlie 20+ years"),
-            new("jilla20", "has known Jilla 20+ years"),
-            new("charliestory", "has a funny story about Charlie"),
-            new("jillastory", "has a funny story about Jilla"),
-            new("firstmeet", "met the couple for the first time tonight"),
-            new("married25", "has been married 25+ years (ask their secret)"),
-            new("newlywed", "got married in the last two years"),
-            new("engaged", "is engaged"),
-            new("advice", "has great marriage advice"),
-            new("weddingparty", "has been in a wedding party"),
-            new("weddings5", "has been to 5+ weddings"),
-            new("rehearsal", "was at the rehearsal dinner"),
-            new("honeymoon", "knows where the honeymoon is"),
-            new("middlename", "knows Jilla's or Charlie's middle name"),
-            new("tradition", "has a wedding tradition from their family"),
-            new("flew", "flew here"),
-            new("miles1000", "travelled 1,000+ miles"),
-            new("firstmpls", "is in Minneapolis for the first time"),
-            new("mnnative", "is a Minnesota native"),
-            new("polarplunge", "has done a polar plunge"),
-            new("icefishing", "has been ice fishing"),
-            new("bornabroad", "was born outside the US"),
-            new("languages", "speaks 3+ languages"),
-            new("states3", "has lived in 3+ states"),
-            new("birthmonth", "shares your birthday month"),
-            new("initial", "has your first initial"),
-            new("twin", "has a twin"),
-            new("oldestsib", "is the oldest of 3+ siblings"),
-            new("pet", "has a pet (ask for a photo!)"),
-            new("instrument", "plays an instrument"),
-            new("talent", "has a hidden talent"),
-            new("worm", "can do the worm"),
-            new("cardtrick", "can do a card trick"),
-            new("lefty", "is left-handed"),
-            new("marathon", "has run a marathon"),
-            new("skydive", "has been skydiving"),
-            new("celebrity", "has met a celebrity"),
-            new("train", "has taken a long train trip"),
-            new("nye", "has a favourite New Year's Eve memory"),
-            new("resolution", "kept last year's resolution"),
-            new("sunrise", "has seen a New Year's Day sunrise"),
-            new("book", "can recommend a great book"),
-            new("restaurant", "knows a great Minneapolis restaurant"),
-            new("farm", "grew up on a farm"),
-            new("samejob", "works in your field"),
-            new("movie", "loves the same movie as you"),
-            new("cook", "is the best cook in their family"),
-            new("dancer", "will be first on the dance floor"),
-            new("borrowed", "is wearing something borrowed"),
+            new("flew", "someone who flew here"),
+            new("miles", "whoever travelled the farthest"),
+            new("firstmpls", "someone new to Minneapolis"),
+            new("mnnative", "a Minnesota native"),
+            new("bornabroad", "someone born outside the US"),
+            new("languages", "someone who speaks 3+ languages"),
+            new("charlie20", "an old friend of Charlie's"),
+            new("jilla20", "an old friend of Jilla's"),
+            new("charliestory", "someone telling a Charlie story"),
+            new("jillastory", "someone telling a Jilla story"),
+            new("howmet", "someone who knows how the couple met"),
+            new("firstmeet", "someone who just met the couple"),
+            new("married25", "a couple married 25+ years"),
+            new("newlywed", "newlyweds (not Jilla & Charlie)"),
+            new("engaged", "an engaged couple"),
+            new("advice", "someone giving marriage advice"),
+            new("tradition", "someone sharing a family tradition"),
+            new("birthmonth", "you with someone born in your month"),
+            new("initial", "you with someone who has your initial"),
+            new("samejob", "you with someone in your line of work"),
+            new("twin", "a twin"),
+            new("siblings", "siblings side by side"),
+            new("lookalike", "two relatives who look alike"),
+            new("threegens", "three generations together"),
+            new("instrument", "someone playing air piano"),
+            new("talent", "someone showing a hidden talent"),
+            new("worm", "someone doing the worm"),
+            new("cardtrick", "someone doing a magic trick"),
+            new("handstand", "someone's best yoga pose"),
+            new("lefty", "a lefty holding a pen"),
+            new("pet", "someone showing their pet's photo"),
+            new("phonebaby", "someone showing an old photo"),
+            new("polarplunge", "someone who's done a polar plunge"),
+            new("icefishing", "someone acting out ice fishing"),
+            new("farm", "someone who grew up on a farm"),
+            new("marathon", "a marathon runner's victory pose"),
+            new("skydive", "someone who's been skydiving"),
+            new("cook", "the best cook in their family"),
+            new("teacher", "a teacher"),
+            new("nurse", "someone who works in health care"),
+            new("oldestguest", "the wisest guest at your table"),
+            new("youngest", "the youngest guest you can find"),
+            new("yourtable", "everyone at your table"),
+            new("othertable", "a table you're not sitting at"),
+            new("strangers3", "you with three people you just met"),
+            new("matching", "you with someone wearing your color"),
+            new("borrowed", "something borrowed"),
+            new("heirloom", "jewelry with a story"),
+            new("resolution", "someone acting out their resolution"),
+            new("nyekiss", "someone blowing a kiss to 2027"),
+            new("heartgroup", "a group making one big heart"),
+            new("letters", "a group spelling J + C"),
+            new("jump", "a group jumping"),
+            new("thumbwar", "a thumb war"),
+            new("handshake", "a secret handshake"),
+            new("whisper", "someone whispering a secret"),
         };
     }
 }
