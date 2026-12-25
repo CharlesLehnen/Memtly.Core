@@ -163,7 +163,8 @@ function finishBatch(batch) {
     batch.onFinished({
         count,
         duplicates: batch.jobs.filter(j => j.state === 'duplicate').length,
-        checksum: first ? first.checksum : null
+        checksum: first ? first.checksum : null,
+        checksums: batch.jobs.filter(j => j.state === 'done').map(j => j.checksum)
     });
 }
 

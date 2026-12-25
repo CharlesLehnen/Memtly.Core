@@ -349,6 +349,7 @@ function openPost(id, focusComment) {
                         <button type="button" class="w-act w-save" data-save="${esc(post.src)}" aria-label="Save to my phone"><i class="fa-solid fa-download"></i></button>
                     </div>
                     <div class="w-likes" data-count="${post.likes}">${post.likes === 1 ? '1 like' : `${post.likes} likes`}</div>
+                    ${post.caption ? `<div class="w-caption"><b>${esc(post.name)}</b> ${esc(post.caption)}</div>` : ''}
                     <div class="w-comments">${post.comments.map(commentHtml).join('') || '<p class="w-no-comments">No comments yet. Be the first!</p>'}</div>` : `<div class="w-private-actions">
                         <button type="button" class="w-btn w-btn-primary w-btn-big w-save" data-save="${esc(post.src)}"><i class="fa-solid fa-download"></i> Save to my phone</button>
                         ${post.canDelete ? '<button type="button" class="w-btn w-btn-outline w-btn-big w-post-delete"><i class="fa-regular fa-trash-can"></i> Delete</button>' : ''}
@@ -432,7 +433,7 @@ function refreshCard(id) {
         const last = n > 0 ? post.comments[n - 1] : null;
         card.find('.w-top-comment').remove();
         if (last) {
-            card.find('.w-likes').after(`<div class="w-top-comment"><b>${esc(last.name)}</b> ${esc(last.text)}</div>`);
+            card.find('.w-view-comments').before(`<div class="w-top-comment"><b>${esc(last.name)}</b> ${esc(last.text)}</div>`);
         }
         card.find('.w-view-comments')
             .attr('data-focus-comment', n === 0 ? '1' : '0')
@@ -565,8 +566,8 @@ function renderChallenge(index) {
         });
 }
 
-function completeChallenge(id) {
-    $.ajax({ url: '/Wedding/CompleteChallenge', method: 'POST', data: { id } }).done(res => {
+function completeChallenge(id, checksums) {
+    $.ajax({ url: '/Wedding/CompleteChallenge', method: 'POST', data: { id, checksums: (checksums || []).join(',') } }).done(res => {
         if (!res || !res.success) return;
         const from = W.chIndex;
         // Uploads run in the background, so the guest may have moved on to another challenge already.
@@ -910,7 +911,7 @@ function bind() {
             // A photo the guest had already uploaded counts too, so duplicates are fine here.
             if (e.detail.checksum) completeBingo(square, e.detail.checksum);
         } else if (count > 0 && e.detail.challenge) {
-            completeChallenge(e.detail.challenge);
+            completeChallenge(e.detail.challenge, e.detail.checksums);
         } else if (count === 0 && duplicates > 0) {
             toast(duplicates === 1 ? 'That photo was already uploaded.' : 'Those photos were already uploaded.');
         } else if (count > 0) {

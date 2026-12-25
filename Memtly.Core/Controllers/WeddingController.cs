@@ -229,6 +229,7 @@ namespace Memtly.Core.Controllers
                     filename = item.Title,
                     name = string.IsNullOrWhiteSpace(item.UploadedBy) || item.UploadedBy.Equals("Anonymous", StringComparison.OrdinalIgnoreCase) ? "A guest" : item.UploadedBy,
                     time = item.UploadedDate.UtcDateTime.ToString("o"),
+                    caption = GetCaptions().TryGetValue(id, out var caption) ? caption : string.Empty,
                     likes = await _database.GetGalleryItemLikesCount(id),
                     liked = userId > 0 && await _database.CheckUserHasLikedGalleryItem(id, userId),
                     mine = userId > 0 && item.UserId == userId,
@@ -363,12 +364,53 @@ namespace Memtly.Core.Controllers
         {
             // userId -> completed challenge ids
             public Dictionary<string, List<string>> Done { get; set; } = new();
+            // gallery item id -> the challenges the photo was taken for (used as its caption in the feed)
+            public Dictionary<int, List<string>> ChallengePhotos { get; set; } = new();
             // userId -> display name at the time of the last activity
             public Dictionary<string, string> Names { get; set; } = new();
             // userId -> the guest's own challenges, in the order they were handed out
             public Dictionary<string, List<string>> Assigned { get; set; } = new();
             // userId -> the guest's bingo cards, small one first
             public Dictionary<string, List<BingoCard>> PhotoBingo { get; set; } = new();
+        }
+
+        private static readonly object CaptionLock = new object();
+        private static Dictionary<int, string> CaptionCache = new();
+        private static DateTime CaptionCacheTime = DateTime.MinValue;
+
+        /// <summary>Captions by gallery item id, for photos taken for a challenge or a bingo square.</summary>
+        public static IReadOnlyDictionary<int, string> GetCaptions()
+        {
+            try
+            {
+                var file = Path.Combine(Path.GetDirectoryName(Assembly.GetEntryAssembly()!.Location)!, Directories.Private.Config, "wedding-challenges.json");
+                if (!System.IO.File.Exists(file))
+                {
+                    return new Dictionary<int, string>();
+                }
+
+                lock (CaptionLock)
+                {
+                    var written = System.IO.File.GetLastWriteTimeUtc(file);
+                    if (written != CaptionCacheTime)
+                    {
+                        var store = JsonSerializer.Deserialize<ChallengeStore>(System.IO.File.ReadAllText(file)) ?? new ChallengeStore();
+                        CaptionCache = store.ChallengePhotos.SelectMany(x => x.Value.Select(id => (Item: x.Key, Text: WeddingCaptions.ForChallenge(id))))
+                            .Concat(store.PhotoBingo.Values.SelectMany(cards => cards).SelectMany(c => c.Photos).Select(x => (Item: x.Value.ItemId, Text: WeddingCaptions.ForBingo(x.Key))))
+                            .Where(x => x.Text.Length > 0)
+                            .GroupBy(x => x.Item)
+                            .ToDictionary(g => g.Key, g => string.Join(" · ", g.Select(x => x.Text).Distinct()));
+                        CaptionCacheTime = written;
+                    }
+
+                    return CaptionCache;
+                }
+            }
+            catch
+            {
+                // A missing caption must never break the feed.
+                return new Dictionary<int, string>();
+            }
         }
 
         private async Task<ChallengeStore> ReadStore()
@@ -393,6 +435,16 @@ namespace Memtly.Core.Controllers
             var tmp = ChallengesFile + ".tmp";
             await System.IO.File.WriteAllTextAsync(tmp, JsonSerializer.Serialize(store));
             System.IO.File.Move(tmp, ChallengesFile, true);
+        }
+
+        private async Task<IEnumerable<GalleryItemModel>> OwnItems()
+        {
+            var userId = _identity.GetUserId(User);
+            return ((await _database.GetGalleryItems(new GalleryItemSearch()
+            {
+                UserId = userId,
+                ItemState = new GalleryItemStateFilter() { Approved = ItemOwner.UserOnly, Pending = ItemOwner.UserOnly }
+            })) ?? new List<GalleryItemModel>()).Where(x => x.UserId == userId);
         }
 
         private string CurrentGuestName()
@@ -510,7 +562,7 @@ namespace Memtly.Core.Controllers
         }
 
         [HttpPost]
-        public async Task<IActionResult> CompleteChallenge(string id)
+        public async Task<IActionResult> CompleteChallenge(string id, string? checksums = null)
         {
             if (!_identity.IsValid(User) || !WeddingChallenges.All.Any(c => c.Id == id))
             {
@@ -533,6 +585,24 @@ namespace Memtly.Core.Controllers
                 if (!list.Contains(id))
                 {
                     list.Add(id);
+                }
+
+                // Remember which of the guest's own photos were taken for it.
+                var sent = (checksums ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if (sent.Count > 0)
+                {
+                    foreach (var item in (await OwnItems()).Where(x => x.Checksum != null && sent.Contains(x.Checksum)))
+                    {
+                        if (!store.ChallengePhotos.TryGetValue(item.Id, out var ids))
+                        {
+                            store.ChallengePhotos[item.Id] = ids = new List<string>();
+                        }
+
+                        if (!ids.Contains(id))
+                        {
+                            ids.Add(id);
+                        }
+                    }
                 }
 
                 store.Names[userId] = CurrentGuestName();
@@ -685,16 +755,11 @@ namespace Memtly.Core.Controllers
                 return Json(new { success = false });
             }
 
-            var guestId = _identity.GetUserId(User);
-            var userId = guestId.ToString();
+            var userId = _identity.GetUserId(User).ToString();
             await ChallengeLock.WaitAsync();
             try
             {
-                var item = (await _database.GetGalleryItems(new GalleryItemSearch()
-                {
-                    UserId = guestId,
-                    ItemState = new GalleryItemStateFilter() { Approved = ItemOwner.UserOnly, Pending = ItemOwner.UserOnly }
-                }))?.FirstOrDefault(x => x.UserId == guestId && string.Equals(x.Checksum, checksum, StringComparison.OrdinalIgnoreCase));
+                var item = (await OwnItems()).FirstOrDefault(x => string.Equals(x.Checksum, checksum, StringComparison.OrdinalIgnoreCase));
                 if (item == null)
                 {
                     return Json(new { success = false, message = "Someone already shared that photo. Please use a different one." });
@@ -850,6 +915,57 @@ namespace Memtly.Core.Controllers
                 if (mode == "closed") return 0;
                 return Math.Max(0, (long)Math.Ceiling((OpensAt - DateTimeOffset.UtcNow).TotalSeconds));
             }
+        }
+    }
+
+    /// <summary>
+    /// Feed captions for challenge and bingo photos. The prompts speak to the guest ("your table"),
+    /// so those are reworded to read as the guest's own caption ("my table").
+    /// </summary>
+    public static class WeddingCaptions
+    {
+        private static readonly Dictionary<string, string> Challenge = new()
+        {
+            ["table"] = "A selfie with my whole table",
+            ["newfriend"] = "Me with someone I just met",
+            ["selfiestranger"] = "A selfie with three people I didn't know before tonight",
+            ["bartender"] = "My bartender making my drink",
+            ["bestdressed"] = "The best-dressed guest (my pick)",
+            ["conga"] = "A conga line",
+            ["jump"] = "My table, all jumping at once",
+            ["goofy"] = "My goofiest face with someone",
+            ["recreate"] = "Recreating an old photo with someone",
+            ["candid"] = "A candid moment nobody noticed me catching",
+            ["placecard"] = "My place card",
+            ["centerpiece"] = "My table's centrepiece, from below",
+            ["detail"] = "A tiny detail I love",
+            ["menu"] = "My dinner, before the first bite",
+            ["seat"] = "The view from my seat",
+        };
+
+        private static readonly Dictionary<string, string> Bingo = new()
+        {
+            ["birthmonth"] = "Me with someone born in my month",
+            ["initial"] = "Me with someone who has my initial",
+            ["samejob"] = "Me with someone in my line of work",
+            ["oldestguest"] = "The wisest guest at my table",
+            ["youngest"] = "The youngest guest I could find",
+            ["yourtable"] = "Everyone at my table",
+            ["othertable"] = "A table I'm not sitting at",
+            ["strangers3"] = "Me with three people I just met",
+            ["matching"] = "Me with someone wearing my color",
+        };
+
+        public static string ForChallenge(string id)
+        {
+            var c = WeddingChallenges.All.FirstOrDefault(x => x.Id == id);
+            return c == null ? string.Empty : $"{(Challenge.TryGetValue(id, out var text) ? text : c.Text)} {c.Emoji}";
+        }
+
+        public static string ForBingo(string id)
+        {
+            var text = Bingo.TryGetValue(id, out var own) ? own : WeddingBingo.All.FirstOrDefault(x => x.Id == id)?.Text;
+            return string.IsNullOrEmpty(text) ? string.Empty : char.ToUpperInvariant(text[0]) + text.Substring(1);
         }
     }
 

@@ -132,6 +132,7 @@
 @* Wedding: until the shared feed opens, guests don't see anyone's photos here. *@
 @if (imageGroups != null && Memtly.Core.Controllers.WeddingSchedule.CanSeeFeed(User, _identity))
 {
+    var weddingCaptions = Memtly.Core.Controllers.WeddingController.GetCaptions();
     foreach (var imageGroup in imageGroups)
     {
         var imageGroupKey = Regex.Replace(imageGroup!.Key!.ToString().ToLower().Replace(" ", "-"), @"[^a-z0-9\-_]", string.Empty, RegexOptions.Compiled);
@@ -198,6 +199,10 @@
                                         <button type="button" class="w-act w-save" data-save="@image.ImagePath" aria-label="Save to my phone"><i class="fa-solid fa-download"></i></button>
                                     </div>
                                     <div class="w-likes" data-count="@wLikes">@(wLikes == 1 ? "1 like" : $"{wLikes} likes")</div>
+                                    @if (weddingCaptions.TryGetValue(image.Id, out var wCaption))
+                                    {
+                                        <div class="w-caption"><b>@wName</b> @wCaption</div>
+                                    }
                                     @if (wTop != null)
                                     {
                                         <div class="w-top-comment"><b>@Memtly.Core.Controllers.WeddingController.DisplayName(wTop.Username)</b> @wTop.Value</div>

@@ -340,7 +340,7 @@ class UploadBox {
             collectionId,
             galleryId,
             secretKey,
-            onFinished: ({ count, duplicates, checksum }) => {
+            onFinished: ({ count, duplicates, checksum, checksums }) => {
                 if (this.isCollection()) {
                     this.setGalleryId($(dataRefs.input), '0');
                 }
@@ -348,7 +348,7 @@ class UploadBox {
                     this.reportCompleted({ collectionId, galleryId, secretKey, count });
                     refreshGalleryPage();
                 }
-                document.dispatchEvent(new CustomEvent('wedding:uploaded', { detail: { count, duplicates, checksum, challenge: dataRefs.challenge } }));
+                document.dispatchEvent(new CustomEvent('wedding:uploaded', { detail: { count, duplicates, checksum, checksums, challenge: dataRefs.challenge } }));
                 if (window.weddingHandlesUploads !== true && count > 0) {
                     displayMessage(localization.translate('Upload'), localization.translate('Upload_Success'));
                 }
