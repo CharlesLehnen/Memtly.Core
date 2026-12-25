@@ -174,12 +174,34 @@ function showView(view, { push = true } = {}) {
 }
 
 function openPicker(mode) {
+    if (mode === 'camera' && /Android/i.test(navigator.userAgent)) {
+        // Android opens its camera for photos or for videos, never both, so ask first.
+        // Shown a moment later so it lands on top of the view being opened.
+        setTimeout(chooseCamera, 0);
+        return;
+    }
     if (typeof window.weddingOpenPicker === 'function') {
         window.weddingOpenPicker(mode);
     }
 }
 
+function chooseCamera() {
+    const sheet = openSheet('w-camera', `
+        <div class="w-sheet-card w-sheet-bottom">
+            <button type="button" class="w-btn w-btn-primary w-btn-big" data-mode="photo"><i class="fa-solid fa-camera"></i> Take a photo</button>
+            <button type="button" class="w-btn w-btn-primary w-btn-big" data-mode="video"><i class="fa-solid fa-video"></i> Record a video</button>
+            <button type="button" class="w-btn w-btn-text" data-mode="cancel">Cancel</button>
+        </div>`, 'w-sheet-end');
+    sheet.on('click', 'button', (e) => {
+        const mode = $(e.currentTarget).data('mode');
+        closeSheet('w-camera');
+        if (mode === 'photo' || mode === 'video') openPicker(mode);
+    });
+    sheet.on('click', (e) => { if (e.target === sheet[0]) closeSheet('w-camera'); });
+}
+
 function startUpload(mode) {
+    W.pendingChallenge = null;   // an ordinary upload must not complete a challenge picked earlier
     // Open the picker inside the tap; then show where the photos will appear
     // (the shared feed once it is open, before that the guest's own photos).
     withName(null, {
@@ -528,7 +550,8 @@ function renderChallenge(index) {
             withName(null, {
                 syncAction: () => {
                     W.pendingChallenge = id;
-                    openPicker(mode);
+                    // Challenges ask for a photo, so Android can go straight to its camera.
+                    openPicker(mode === 'camera' && /Android/i.test(navigator.userAgent) ? 'photo' : mode);
                 }
             });
         })
@@ -545,9 +568,11 @@ function completeChallenge(id) {
     $.ajax({ url: '/Wedding/CompleteChallenge', method: 'POST', data: { id } }).done(res => {
         if (!res || !res.success) return;
         const from = W.chIndex;
+        // Uploads run in the background, so the guest may have moved on to another challenge already.
+        const movedOn = W.ch && W.ch.items[from] && W.ch.items[from].id !== id && !W.ch.items[from].done;
         const sameSet = W.ch && res.state && res.state.items.length === W.ch.items.length && res.state.items[0].id === W.ch.items[0].id;
         if (res.state) W.ch = res.state;
-        const nextIndex = sameSet ? stepChallenge(typeof from === 'number' ? from : -1, 1) : undefined;
+        const nextIndex = sameSet && movedOn ? from : sameSet ? stepChallenge(typeof from === 'number' ? from : -1, 1) : undefined;
 
         const title = res.badgeEarned ? 'You earned your badge!' : 'Challenge complete!';
         const text = res.badgeEarned
@@ -850,10 +875,11 @@ function bind() {
 
     document.addEventListener('wedding:uploaded', (e) => {
         const count = e.detail && e.detail.count ? e.detail.count : 0;
-        if (W.pendingChallenge) {
-            const id = W.pendingChallenge;
-            W.pendingChallenge = null;
-            completeChallenge(id);
+        const duplicates = e.detail && e.detail.duplicates ? e.detail.duplicates : 0;
+        if (count > 0 && e.detail.challenge) {
+            completeChallenge(e.detail.challenge);
+        } else if (count === 0 && duplicates > 0) {
+            toast(duplicates === 1 ? 'That photo was already uploaded.' : 'Those photos were already uploaded.');
         } else if (count > 0) {
             toast(W.feedOpen
                 ? (count === 1 ? 'Thank you! Your photo is up.' : `Thank you! ${count} photos are up.`)
@@ -877,7 +903,12 @@ function bind() {
 function scheduleOpening(seconds) {
     if (W.feedOpen || !(seconds > 0) || seconds > 3 * 24 * 3600) return;
     const at = Date.now() + seconds * 1000 + 5000;
-    const check = () => { if (Date.now() >= at) location.reload(); };
+    const check = () => {
+        if (Date.now() < at) return;
+        // Never cut off an upload; look again shortly.
+        if (window.weddingIsUploading && window.weddingIsUploading()) setTimeout(check, 10000);
+        else location.reload();
+    };
     setTimeout(check, seconds * 1000 + 5000);
     // Phones pause timers in the background; check again when the page comes back.
     document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
@@ -912,6 +943,11 @@ function init() {
     }
 
     window.weddingHandlesUploads = true;
+    window.weddingTakeChallenge = () => {
+        const id = W.pendingChallenge;
+        W.pendingChallenge = null;
+        return id;
+    };
     window.weddingChooseSource = chooseSource;
 
     bind();

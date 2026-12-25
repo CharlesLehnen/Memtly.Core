@@ -99,7 +99,7 @@ body > footer {
     color: var(--w-green);
 }
 
-.wedding-guest .popup-modal {
+.popup-modal {
     z-index: 3100 !important;
 }
 
@@ -1333,4 +1333,100 @@ body > footer {
     color: #fff;
     font-size: 0.8rem;
     vertical-align: 2px;
+}
+
+/* ---------- Upload progress bar: sits under everything, nothing is covered ---------- */
+#w-upload-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 2500;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    box-sizing: border-box;
+    height: calc(52px + var(--w-safe-bottom));
+    padding: 0 16px var(--w-safe-bottom);
+    background: var(--w-green-dark);
+    color: #fff;
+    font-family: var(--w-body);
+    overflow: hidden;
+}
+
+.w-upload-fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 0;
+    background: rgba(255, 255, 255, 0.16);
+    transition: width 0.3s ease;
+}
+
+.w-upload-text {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 1.05rem;
+}
+
+.w-upload-text strong {
+    white-space: nowrap;
+}
+
+.w-upload-text span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.w-upload-retry,
+.w-upload-close {
+    position: relative;
+    display: none;
+    flex: none;
+    min-height: 40px;
+    border: 0;
+    background: transparent;
+    color: #fff;
+    font: inherit;
+}
+
+.w-upload-retry {
+    padding: 0 16px;
+    border-radius: 999px;
+    background: #fff;
+    color: var(--w-ink);
+}
+
+.w-upload-close {
+    width: 36px;
+    font-size: 1.6rem;
+}
+
+#w-upload-bar.failed {
+    background: var(--w-red);
+}
+
+#w-upload-bar.failed .w-upload-fill {
+    display: none;
+}
+
+#w-upload-bar.failed .w-upload-retry,
+#w-upload-bar.failed .w-upload-close {
+    display: block;
+}
+
+body.w-uploading .wedding-home,
+body.w-uploading .w-sheet {
+    bottom: calc(52px + var(--w-safe-bottom));
+}
+
+body.w-uploading.wedding-guest header.file-uploader {
+    bottom: calc(66px + var(--w-safe-bottom));
 }

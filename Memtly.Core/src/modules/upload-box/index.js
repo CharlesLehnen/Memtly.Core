@@ -1,15 +1,11 @@
 ﻿import { displayMessage } from '@modules/message-box';
 import { displayPopup, hidePopup } from '@modules/popups';
-import { displayLoader, hideLoader } from '@modules/loader';
 import { displayIdentityCheck } from '@modules/identity-check';
 import { refreshGalleryPage } from '@pages/gallery/gallery';
-import { getFileChecksum } from '@utilities/files';
+import { enqueue } from './upload-queue';
 
 class UploadBox {
     constructor() {
-        this.maxRetries = 5;
-        this.retryDelay = 2000;
-        this.chunk_size = 10 * 1024 * 1024;
     }
 
     init() {
@@ -22,8 +18,9 @@ class UploadBox {
             if (input.length === 0) {
                 return false;
             }
-            if (mode === 'camera') {
-                input.attr('accept', 'image/*,video/*');
+            // Android only opens the camera when a single kind is asked for; with both it shows the photo picker.
+            if (mode === 'camera' || mode === 'photo' || mode === 'video') {
+                input.attr('accept', mode === 'photo' ? 'image/*' : mode === 'video' ? 'video/*' : 'image/*,video/*');
                 input.attr('capture', 'environment');
                 input.removeAttr('multiple');
             } else {
@@ -259,9 +256,15 @@ class UploadBox {
 
         // Handle browse selected files
         dataRefs.input.addEventListener('change', (event) => {
-            dataRefs.files = event.target.files;
+            // Copy the list and reset the input, so another pick can start while these are still uploading.
+            const picked = {
+                ...dataRefs,
+                files: [...event.target.files],
+                challenge: typeof window.weddingTakeChallenge === 'function' ? window.weddingTakeChallenge() : null
+            };
+            event.target.value = '';
             // Wedding: wait until the guest's sign-in has finished, so the upload is tied to their account.
-            Promise.resolve(window.weddingJoining).catch(() => null).then(() => this.handleFiles(dataRefs));
+            Promise.resolve(window.weddingJoining).catch(() => null).then(() => this.handleFiles(picked));
         }, false);
     }
 
@@ -332,165 +335,52 @@ class UploadBox {
             return;
         }
 
-        let uploadedCount = 0;
-        let requiresReview = true;
-        let errors = [];
-
-        const processFileUpload = async (requestId, fileIndex) => {
-            if (fileIndex < dataRefs.files.length) {
-                const uploadId = crypto.randomUUID();
-                displayLoader(`${localization.translate('Upload_Progress')} ${fileIndex + 1}/${dataRefs.files.length}...<br/><br/><span id="file-upload-progress">0%</span>`);
-                await processFileChunk(requestId, fileIndex, uploadId, 0);
-            } else {
-                handleUploadComplete(requestId);
+        enqueue(dataRefs.files, {
+            token,
+            collectionId,
+            galleryId,
+            secretKey,
+            onFinished: ({ count, duplicates }) => {
+                if (this.isCollection()) {
+                    this.setGalleryId($(dataRefs.input), '0');
+                }
+                if (count > 0) {
+                    this.reportCompleted({ collectionId, galleryId, secretKey, count });
+                    refreshGalleryPage();
+                }
+                document.dispatchEvent(new CustomEvent('wedding:uploaded', { detail: { count, duplicates, challenge: dataRefs.challenge } }));
+                if (window.weddingHandlesUploads !== true && count > 0) {
+                    displayMessage(localization.translate('Upload'), localization.translate('Upload_Success'));
+                }
             }
-        };
+        });
+    }
 
-        const processFileChunk = async (requestId, fileIndex, uploadId, chunkId, currentAttempt = 0) => {
-            const start = chunkId * this.chunk_size;
-            const end = Math.min(start + this.chunk_size, dataRefs.files[fileIndex].size);
-            const chunk = dataRefs.files[fileIndex].slice(start, end);
-            const totalChunks = Math.ceil(dataRefs.files[fileIndex].size / this.chunk_size);
-            const checksum = await getFileChecksum(dataRefs.files[fileIndex]);
-
-            const formData = new FormData();
-            formData.append('__RequestVerificationToken', token);
-            formData.append('RequestId', requestId);
-            formData.append('UploadId', uploadId);
-            formData.append('CollectionId', collectionId);
-            formData.append('GalleryId', galleryId);
-            formData.append('SecretKey', secretKey);
-            formData.append('File', chunk, dataRefs.files[fileIndex].name);
-            formData.append('FileSize', dataRefs.files[fileIndex].size);
-            formData.append('FileChecksum', checksum);
-            formData.append('ChunkIndex', chunkId);
-            formData.append('TotalChunks', totalChunks);
-
-            $.ajax({
-                url: '/Gallery/UploadFileChunk',
-                type: 'POST',
-                data: formData,
-                async: true,
-                cache: false,
-                contentType: false,
-                dataType: 'json',
-                processData: false,
-                success: (response) => {
-                    if (response?.success === true) {
-                        if (response?.complete === true) {
-                            uploadedCount++;
-                            processFileUpload(requestId, fileIndex + 1);
-                        } else {
-                            processFileChunk(requestId, fileIndex, uploadId, chunkId + 1);
-                        }
-                    } else if (response?.errors?.length > 0) {
-                        errors.push(response.errors);
-                        processFileUpload(requestId, fileIndex + 1);
-                    }
-                },
-                error: (jqXHR, textStatus, errorThrown) => {
-                    try {
-                        const response = JSON.parse(jqXHR.responseText);
-                        console.error(response);
-                        errors.push(response.errors ?? []);
-                    } catch { }
-                    processFileUpload(requestId, fileIndex + 1);
-                },
-                xhr: () => {
-                    const xhr = new window.XMLHttpRequest();
-
-                    xhr.upload.addEventListener("progress", (evt) => {
-                        if (evt.lengthComputable) {
-                            const percentComplete = Math.floor((evt.loaded / evt.total) * 100);
-                            const progressElement = $('span#file-upload-progress');
-                            if (progressElement.length > 0) {
-                                progressElement.text(`(${percentComplete}%)`);
-                            }
-                        }
-                    }, false);
-
-                    xhr.upload.addEventListener("error", (evt) => {
-                        console.error(evt);
-                        if (currentAttempt < this.maxRetries) {
-                            setTimeout(() => {
-                                console.log(`File chunk failed to upload. Retrying... (Attempt: ${currentAttempt})`);
-                                processFileChunk(requestId, fileIndex, uploadId, chunkId, currentAttempt + 1);
-                            }, this.retryDelay);
-                        } else {
-                            console.log(`File chunk failed to upload multiple times. Aborting...`);
-                            displayMessage(localization.translate('Upload'), localization.translate('Upload_Failed'), errors);
-                        }
-                    }, false);
-
-                    return xhr;
-                },
-            });
-        };
-
-        const handleUploadComplete = (requestId) => {
-            hideLoader();
-
-            if (this.isCollection()) {
-                this.setGalleryId($(dataRefs.input), '0');
+    // Tells the server the batch is finished (it sends the review alert, if reviews are on).
+    reportCompleted({ collectionId, galleryId, secretKey, count }) {
+        const formData = new FormData();
+        formData.append('RequestId', crypto.randomUUID());
+        formData.append('CollectionId', collectionId);
+        formData.append('GalleryId', galleryId);
+        formData.append('SecretKey', secretKey ?? '');
+        formData.append('UploadCount', count);
+        $.ajax({
+            url: '/Gallery/UploadCompleted',
+            type: 'POST',
+            data: formData,
+            cache: false,
+            contentType: false,
+            dataType: 'json',
+            processData: false,
+            success: (response) => {
+                const counter = $('.review-counter');
+                if (counter.length > 0 && response?.counters) {
+                    counter.find('.review-counter-total').text(response.counters.total);
+                    counter.find('.review-counter-approved').text(response.counters.approved);
+                    counter.find('.review-counter-pending').text(response.counters.pending);
+                }
             }
-
-            if (uploadedCount > 0) {
-                const formData = new FormData();
-                formData.append('RequestId', requestId);
-                formData.append('CollectionId', collectionId);
-                formData.append('GalleryId', galleryId);
-                formData.append('SecretKey', secretKey);
-                formData.append('UploadCount', uploadedCount);
-
-                setTimeout(() => {
-                    $.ajax({
-                        url: '/Gallery/UploadCompleted',
-                        type: 'POST',
-                        data: formData,
-                        async: true,
-                        cache: false,
-                        contentType: false,
-                        dataType: 'json',
-                        processData: false,
-                        success: (response) => {
-                            dataRefs.input.value = '';
-
-                            const counter = $('.review-counter');
-                            if (counter.length > 0) {
-                                counter.find('.review-counter-total').text(response.counters.total);
-                                counter.find('.review-counter-approved').text(response.counters.approved);
-                                counter.find('.review-counter-pending').text(response.counters.pending);
-                            }
-
-                            refreshGalleryPage();
-                            document.dispatchEvent(new CustomEvent('wedding:uploaded', { detail: { count: uploadedCount, errors } }));
-                            if (window.weddingHandlesUploads === true) {
-                                return;
-                            }
-
-                            if (response.requiresReview) {
-                                displayMessage(localization.translate('Upload'), localization.translate('Upload_Success_Pending_Review'), errors);
-                            } else {
-                                displayMessage(localization.translate('Upload'), localization.translate('Upload_Success'), errors);
-                            }
-                        },
-                        error: (jqXHR, textStatus, errorThrown) => {
-                            try {
-                                const response = JSON.parse(jqXHR.responseText);
-                                console.error(response);
-                                errors.push(response.errors ?? []);
-                            } catch { }
-                            displayMessage(localization.translate('Upload'), localization.translate('Upload_Failed'), errors ?? []);
-                        }
-                    });
-                }, 500);
-            } else {
-                displayMessage(localization.translate('Upload'), localization.translate('Upload_Failed'), errors);
-            }
-        }
-
-        const requestId = crypto.randomUUID();
-        await processFileUpload(requestId, 0);
+        });
     }
 }
 
