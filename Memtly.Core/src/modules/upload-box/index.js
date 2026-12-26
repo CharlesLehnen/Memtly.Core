@@ -335,12 +335,12 @@ class UploadBox {
             return;
         }
 
-        enqueue(dataRefs.files, {
+        const id = enqueue(dataRefs.files, {
             token,
             collectionId,
             galleryId,
             secretKey,
-            onFinished: ({ count, duplicates, checksum, checksums }) => {
+            onFinished: ({ id, failed, count, duplicates, checksum, checksums }) => {
                 if (this.isCollection()) {
                     this.setGalleryId($(dataRefs.input), '0');
                 }
@@ -348,12 +348,13 @@ class UploadBox {
                     this.reportCompleted({ collectionId, galleryId, secretKey, count });
                     refreshGalleryPage();
                 }
-                document.dispatchEvent(new CustomEvent('wedding:uploaded', { detail: { count, duplicates, checksum, checksums, challenge: dataRefs.challenge } }));
+                document.dispatchEvent(new CustomEvent('wedding:uploaded', { detail: { id, failed, count, duplicates, checksum, checksums, challenge: dataRefs.challenge } }));
                 if (window.weddingHandlesUploads !== true && count > 0) {
                     displayMessage(localization.translate('Upload'), localization.translate('Upload_Success'));
                 }
             }
         });
+        document.dispatchEvent(new CustomEvent('wedding:sending', { detail: { id, files: dataRefs.files, challenge: dataRefs.challenge } }));
     }
 
     // Tells the server the batch is finished (it sends the review alert, if reviews are on).

@@ -161,6 +161,8 @@ function finishBatch(batch) {
     batch.uploaded = 0;
     const first = batch.jobs.find(j => j.state === 'done') || batch.jobs.find(j => j.state === 'duplicate');
     batch.onFinished({
+        id: batch.requestId,
+        failed: batch.jobs.filter(j => j.state === 'failed').length,
         count,
         duplicates: batch.jobs.filter(j => j.state === 'duplicate').length,
         checksum: first ? first.checksum : null,
@@ -183,6 +185,7 @@ export function enqueue(files, batch) {
     requestWakeLock();
     drawBar();
     pump();
+    return batch.requestId;
 }
 
 function retryFailed() {
@@ -246,6 +249,7 @@ function drawBar() {
         : jobs.length === 1 ? `Uploading… ${percent}%`
             : `Uploading ${Math.min(finished + 1, jobs.length)} of ${jobs.length} · ${percent}%`);
     setText(note, 'Keep this page open');
+    document.dispatchEvent(new CustomEvent('wedding:progress', { detail: { percent } }));
 }
 
 // ---- keep the phone awake and warn before leaving
@@ -277,3 +281,4 @@ window.addEventListener('beforeunload', (e) => {
 });
 
 window.weddingIsUploading = isUploading;
+window.weddingRetryUploads = retryFailed;

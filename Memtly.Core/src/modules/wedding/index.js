@@ -11,6 +11,7 @@ const W = {
     bingo: null,              // the guest's current bingo card, from /Wedding/Bingo
     bingoSending: new Set(),  // squares whose photo is still uploading
     feedOpen: true,           // false until 7 AM Central on Jan 1: guests see only their own photos
+    shared: null,             // the upload shown on the "your photo is saved" card
     saveCache: {}             // src -> File, so a second tap can share instantly
 };
 
@@ -156,6 +157,7 @@ function showView(view, { push = true } = {}) {
     if (view === 'home') {
         home.removeClass('hidden');
         home.find('.wedding-home-frame').scrollTop(0);
+        loadHomeStatus();
     } else {
         home.addClass('hidden');
     }
@@ -203,12 +205,12 @@ function chooseCamera() {
 
 function startUpload(mode) {
     W.pendingChallenge = null;   // an ordinary upload must not complete a challenge picked earlier
-    // Open the picker inside the tap; then show where the photos will appear
-    // (the shared feed once it is open, before that the guest's own photos).
+    // Open the picker inside the tap; the "saved" card appears once
+    // a photo is chosen, on top of the shared feed (once it is open) or the home screen.
     withName(null, {
         syncAction: () => {
             openPicker(mode);
-            showView(W.feedOpen ? 'feed' : 'mine');
+            showView(W.feedOpen ? 'feed' : 'home');
         }
     });
 }
@@ -586,7 +588,7 @@ function completeChallenge(id, checksums) {
             <div class="w-sheet-card w-done-card">
                 <div class="w-challenge-emoji">${res.badgeEarned ? '🏅' : '🎉'}</div>
                 <h2>${title}</h2>
-                <p>${text}</p>
+                <p>Your photo successfully uploaded! ${text}</p>
                 <button type="button" class="w-btn w-btn-primary w-btn-big" data-next>Next challenge</button>
                 <button type="button" class="w-btn w-btn-outline w-btn-big" data-board>See the leaderboard</button>
             </div>`, 'w-sheet-center');
@@ -800,6 +802,115 @@ function openMenu() {
     sheet.on('click', (e) => { if (e.target === sheet[0]) closeSheet('w-menu'); });
 }
 
+// ------------------------------------------------------------------ "your photo is saved" card
+
+// Shown the moment a photo is taken or picked, and turns into a big check mark once it has arrived.
+// Guests otherwise could not tell it was sent, and went looking for it to upload it again.
+function openShared({ id, files }) {
+    closeShared();
+    const video = files.every(f => f.type.startsWith('video/'));
+    W.shared = {
+        id,
+        n: files.length,
+        thing: files.some(f => f.type.startsWith('video/')) && !video ? 'file' : video ? 'video' : 'photo',
+        url: URL.createObjectURL(files[0])
+    };
+    const media = files[0].type.startsWith('video/')
+        ? `<video src="${W.shared.url}#t=0.1" muted playsinline preload="metadata"></video>`
+        : `<img src="${W.shared.url}" alt="" onerror="this.remove()" />`;
+    const sheet = openSheet('w-shared', `
+        <div class="w-shared-body">
+            <div class="w-shared-photo">${media}<span class="w-shared-mark" aria-hidden="true"></span></div>
+            <div role="status"><h2></h2><p></p></div>
+            <button type="button" class="w-btn w-btn-primary w-btn-big" data-shared="retry" hidden>Try again</button>
+            <button type="button" class="w-btn w-btn-primary w-btn-big w-shared-more" data-shared="more"></button>
+            <button type="button" class="w-btn w-btn-outline" data-shared="done"></button>
+        </div>`, 'w-sheet-full');
+    sheet.find('[data-shared="more"]').html(W.feedOpen
+        ? '<i class="fa-solid fa-heart"></i> See everyone\'s photos'
+        : '<i class="fa-solid fa-camera"></i> Take another photo');
+    sheet.find('[data-shared="done"]').text(W.feedOpen ? 'Add more photos' : 'I\'m done for now');
+    document.body.classList.add('w-shared-open');
+
+    sheet.on('click', '[data-shared]', (e) => {
+        const choice = $(e.currentTarget).data('shared');
+        if (choice === 'retry') {
+            setShared('sending');
+            window.weddingRetryUploads();
+        } else if (choice === 'more' && !W.feedOpen) {
+            W.pendingChallenge = null;
+            // The card stays underneath, in case the camera is closed without a photo.
+            openPicker(/Android/i.test(navigator.userAgent) ? 'photo' : 'camera');
+        } else if (choice === 'done' && W.feedOpen) {
+            W.pendingChallenge = null;
+            openPicker('gallery');
+        } else {
+            closeShared();
+            showView(W.feedOpen ? 'feed' : 'home');
+        }
+    });
+    setShared('sending');
+}
+
+function closeShared() {
+    if (W.shared) URL.revokeObjectURL(W.shared.url);
+    W.shared = null;
+    closeSheet('w-shared');
+    document.body.classList.remove('w-shared-open');
+}
+
+function setShared(state, detail = {}) {
+    const sheet = $('#w-shared');
+    if (!W.shared || sheet.length === 0) return;
+    const { n, thing } = W.shared;
+    const what = n === 1 ? `Your ${thing}` : `Your ${n} ${thing}s`;
+    const [title, text] = {
+        sending: [`Sending ${what.toLowerCase()}…`, 'Please keep this page open.'],
+        saved: [`${what} successfully uploaded!`, ''],
+        duplicate: [n === 1 ? `We already have this ${thing}!` : 'We already have these!', 'It was uploaded earlier. You don\'t need to send it again.'],
+        failed: [detail.failed < n ? `${detail.failed} of ${n} didn't go through` : `${what} didn't go through`, 'Check your signal, then tap Try again.']
+    }[state];
+    sheet.attr('data-state', state);
+    sheet.find('h2').text(title);
+    sheet.find('[role="status"] p').html(text);
+    sheet.find('.w-shared-mark').html(state === 'sending' ? '…' : state === 'failed' ? '!' : '<i class="fa-solid fa-check"></i>');
+    sheet.find('[data-shared="retry"]').prop('hidden', state !== 'failed');
+    sheet.find('[data-shared="more"]').toggleClass('w-btn-outline', state === 'failed').toggleClass('w-btn-primary', state !== 'failed');
+}
+
+// ------------------------------------------------------------------ "3 photos saved" on the home screen
+
+function loadHomeStatus() {
+    const el = $('#w-home-status');
+    if (el.length === 0) return;
+    if (!hasAccount()) { el.prop('hidden', true); return; }
+    $.ajax({ url: '/Wedding/Mine', method: 'GET', cache: false }).done(res => {
+        const items = (res && res.items) || [];
+        if (items.length === 0) { el.prop('hidden', true); return; }
+        const videos = items.filter(i => i.type === 'video').length;
+        const things = (videos === 0 ? 'photo' : videos === items.length ? 'video' : 'photos and video') + (items.length === 1 ? '' : 's');
+        el.html(`<span class="w-home-thumbs">${items.slice(0, 3).map(i => `<img src="${esc(i.thumb)}" alt="" onerror="this.remove()" />`).join('')}</span>
+            <span class="w-home-saved"><strong><i class="fa-solid fa-check"></i> ${items.length} ${things} uploaded</strong>
+            <span>Thank you! Tap to see.</span></span>`).prop('hidden', false);
+    });
+}
+
+// Back after a while (phone was locked or put away): start again from the big camera button.
+// Challenges and bingo stay open, since guests take photos from there too.
+function watchReturn() {
+    let hiddenAt = 0;
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) { hiddenAt = Date.now(); return; }
+        const away = hiddenAt ? Date.now() - hiddenAt : 0;
+        if (away < 3 * 60000 || W.feedOpen || $('#w-challenge, #w-bingo, #w-name').length > 0) return;
+        if (window.weddingIsUploading && window.weddingIsUploading()) return;
+        if ($('#w-shared').attr('data-state') === 'failed') return;
+        closeShared();
+        ['w-menu', 'w-camera', 'w-post', 'w-confirm', 'w-done', 'w-board'].forEach(closeSheet);
+        showView('home');
+    });
+}
+
 // ------------------------------------------------------------------ my photos (before the feed opens)
 
 function openMine() {
@@ -831,7 +942,7 @@ function renderMine(items) {
     if (body.length === 0) return;
     const add = `<div class="w-mine-actions">
             <button type="button" class="w-btn w-btn-primary w-mine-add" data-mode="camera"><i class="fa-solid fa-camera"></i> Take a photo</button>
-            <button type="button" class="w-btn w-btn-outline w-mine-add" data-mode="gallery"><i class="fa-solid fa-images"></i> Upload</button>
+            <button type="button" class="w-btn w-btn-outline w-mine-add" data-mode="gallery"><i class="fa-solid fa-images"></i> Add from phone</button>
         </div>`;
     if (items.length === 0) {
         body.html(`<p class="w-mine-empty">Photos and videos you share will show up here.</p>${add}`);
@@ -901,6 +1012,15 @@ function bind() {
         saveMedia($(e.currentTarget).data('save'), e.currentTarget);
     });
 
+    document.addEventListener('wedding:sending', (e) => {
+        if (!e.detail.challenge) openShared(e.detail);
+        else if (!e.detail.challenge.bingo) toast('Got it! Sending your photo…');
+    });
+
+    document.addEventListener('wedding:progress', (e) => {
+        if ($('#w-shared').attr('data-state') === 'sending') $('#w-shared .w-shared-mark').text(`${e.detail.percent}%`);
+    });
+
     document.addEventListener('wedding:uploaded', (e) => {
         const count = e.detail && e.detail.count ? e.detail.count : 0;
         const duplicates = e.detail && e.detail.duplicates ? e.detail.duplicates : 0;
@@ -912,6 +1032,8 @@ function bind() {
             if (e.detail.checksum) completeBingo(square, e.detail.checksum);
         } else if (count > 0 && e.detail.challenge) {
             completeChallenge(e.detail.challenge, e.detail.checksums);
+        } else if (W.shared && W.shared.id === e.detail.id) {
+            setShared(e.detail.failed > 0 ? 'failed' : count > 0 ? 'saved' : 'duplicate', e.detail);
         } else if (count === 0 && duplicates > 0) {
             toast(duplicates === 1 ? 'That photo was already uploaded.' : 'Those photos were already uploaded.');
         } else if (count > 0) {
@@ -920,6 +1042,7 @@ function bind() {
                 : (count === 1 ? 'Thank you! Your photo is saved.' : `Thank you! ${count} photos are saved.`));
         }
         if ($('#w-mine').length) loadMine();
+        loadHomeStatus();
     });
 
     // New posts arrive by scroll loading; give them times too.
@@ -989,6 +1112,7 @@ function init() {
     window.weddingChooseSource = chooseSource;
 
     bind();
+    watchReturn();
     route(false);
 }
 
